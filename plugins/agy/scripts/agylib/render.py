@@ -125,6 +125,14 @@ def next_steps(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
     command = "agy_codex.py " if job.get("client") == "codex" else "/agy:"
     if status in ("queued", "running", "resuming"):
         return f"Next: {command}status {job_id} for progress, {command}cancel {job_id} to stop."
+    if "has_changes" in job:
+        has_changes = bool(job["has_changes"])
+    elif isinstance(stored, dict):
+        has_changes = bool(stored.get("changed_files") or stored.get("changed_paths"))
+    else:
+        # A record with no change information: offer apply after completion, where the
+        # command reports an empty patch itself, but not as an aside to an approval prompt.
+        has_changes = status != "needs-approval"
     if status == "needs-approval":
         commands = "\n".join(f"- `{c}`" for c in job.get("queued_commands") or [])
         return (
@@ -132,13 +140,13 @@ def next_steps(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
             f"Run approved commands in {job.get('worktree')}, save their output, "
             f"then use `{command}resume {job_id} <file>`. "
             f"If you skip the commands, use `{command}resume {job_id} --note <reason>`."
+            + (
+                f"\nThe edits agy made so far are kept: `{command}apply {job_id}` applies them "
+                "to your checkout without another round."
+                if job.get("writable") and has_changes
+                else ""
+            )
         )
-    if "has_changes" in job:
-        has_changes = bool(job["has_changes"])
-    elif isinstance(stored, dict):
-        has_changes = bool(stored.get("changed_files") or stored.get("changed_paths"))
-    else:
-        has_changes = True
     if status == "completed" and job.get("writable") and has_changes:
         return (
             f"Next: {command}result {job_id} to read the report and changes; "

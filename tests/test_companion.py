@@ -170,6 +170,17 @@ def test_legacy_completed_writable_job_without_has_changes_uses_stored_result():
     assert "/agy:apply" in render.job_detail(legacy, {"response": "ok", "changed_paths": [["M", "a.py"]]})
 
 
+def test_needs_approval_apply_hint_follows_recorded_changes():
+    from agylib import render
+
+    waiting = {"id": "task-old", "kind": "task", "status": "needs-approval", "writable": True}
+    assert "/agy:apply" not in render.next_steps(waiting)
+    assert "/agy:apply" not in render.next_steps(waiting, {"changed_paths": []})
+    assert "/agy:apply task-old" in render.next_steps(waiting, {"changed_paths": [["M", "a.py"]]})
+    assert "/agy:apply" not in render.next_steps(dict(waiting, has_changes=False), {"changed_paths": [["M", "a.py"]]})
+    assert "/agy:apply" not in render.next_steps(dict(waiting, writable=False, has_changes=True))
+
+
 def test_writable_task_with_no_changes_omits_apply_hint_and_missing_read_dir_fails(companion, tmp_path):
     proc = companion.run("task", NO_SANDBOX, "just answer", scenario="reply")
     assert "agy changed no files." in proc.stdout
@@ -192,6 +203,7 @@ def test_task_edits_worktree_only_queues_commands_and_resumes(companion, repo, t
     assert "needs-approval" in proc.stdout
     assert "`make test`" in proc.stdout
     job = companion.job()
+    assert f"`/agy:apply {job['id']}` applies them" in proc.stdout  # edits usable without a resume round
     worktree = Path(job["worktree"])
     assert (worktree / "stats.py").read_text() == "fixed\n"
     assert "sum(v[1:])" in (repo / "stats.py").read_text()
