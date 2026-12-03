@@ -132,6 +132,12 @@ def next_steps(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
             f"Run approved commands in {job.get('worktree')}, save their output, "
             f"then use `{command}resume {job_id} <file>`. "
             f"If you skip the commands, use `{command}resume {job_id} --note <reason>`."
+            + (
+                f"\nThe edits agy made so far are kept: `{command}apply {job_id}` applies them "
+                "to your checkout without another round."
+                if job.get("writable") and job.get("has_changes")
+                else ""
+            )
         )
     if "has_changes" in job:
         has_changes = bool(job["has_changes"])

@@ -166,6 +166,7 @@ def test_codex_approval_resume_keeps_then_removes_review_worktree(companion, tmp
     assert job["status"] == "needs-approval"
     assert Path(job["worktree"]).is_dir()
     assert f"Run approved commands in {job['worktree']}" in out
+    assert "agy_codex.py apply" not in out  # a review is read-only, so no apply hint
     results = tmp_path / "empty result"
     results.touch()
     out = codex(companion, "resume", "--note", "exit 0", job_id, str(results), scenario="task").stdout

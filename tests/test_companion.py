@@ -192,6 +192,7 @@ def test_task_edits_worktree_only_queues_commands_and_resumes(companion, repo, t
     assert "needs-approval" in proc.stdout
     assert "`make test`" in proc.stdout
     job = companion.job()
+    assert f"`/agy:apply {job['id']}` applies them" in proc.stdout  # edits usable without a resume round
     worktree = Path(job["worktree"])
     assert (worktree / "stats.py").read_text() == "fixed\n"
     assert "sum(v[1:])" in (repo / "stats.py").read_text()
