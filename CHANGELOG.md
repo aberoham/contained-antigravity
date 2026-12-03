@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Future c
 
 ## Unreleased
 
+## 0.3.0 (Codex preview)
+
+### Added
+
+- Codex can plan work, delegate rescue tasks, draft prose, continue a task with a new request (`task --resume-job`), apply a job's patch and resume a job waiting for approval, selecting jobs by full ID from any thread ([PR #41](https://github.com/aberoham/contained-antigravity/pull/41)).
+- `--web` lets review, adversarial-review, plan and task jobs use agy's `search_web` tool; web search is off by default, a follow-up or approval resume with `--web` turns it on for the rest of the job, and each result lists the round's search queries ([PR #42](https://github.com/aberoham/contained-antigravity/pull/42)).
+- A writable job that stops for approval with recorded changes names the `apply` command, because its edits can be applied without another round ([PR #43](https://github.com/aberoham/contained-antigravity/pull/43)).
+
+### Changed
+
+- The agy 1.5.10 minimum is enforced when building the container image and checked for each new or resumed job; setup checks the version used by the default isolation mode, and automatic isolation falls back to the host when the image is older or cannot be checked ([PR #38](https://github.com/aberoham/contained-antigravity/pull/38)).
+- The README documents `/agy:agy-writing`, `/agy:setup`, `--read-dir`, review instructions, which client each command belongs to, and how `containers/build.sh` finds root certificates on networks that intercept TLS; the Codex review skill passes `--read-dir` once per directory ([PR #39](https://github.com/aberoham/contained-antigravity/pull/39)).
+- The `agy-rescue` agent and `gemini-prompting` skill tell callers to apply agy's edits, run checks themselves in host isolation, and not ask agy to save output outside its working copy ([PR #43](https://github.com/aberoham/contained-antigravity/pull/43)).
+
+### Security
+
+- Container jobs run the plugin's PreToolUse hook. It refuses the browser, Model Context Protocol (MCP), subagent and URL-reading tools, and allows web search only with `--web`. Previously, container jobs had no plugin hook to refuse these calls ([PR #42](https://github.com/aberoham/contained-antigravity/pull/42)).
+
+### Fixed
+
+- Reviews using `--head` cite the resolved commit, so a ref that moves afterwards no longer points readers at a different commit ([PR #38](https://github.com/aberoham/contained-antigravity/pull/38)).
+- `--raw` parsing no longer merges arguments around paired prose apostrophes ([PR #38](https://github.com/aberoham/contained-antigravity/pull/38)).
+
 ## 0.2.0 (Codex preview)
 
 ### Changed
