@@ -624,8 +624,10 @@ class JobRunner:
                 stored["plan_path"] = str(plan_file)
                 stored["plan_markdown"] = plan_text
         # Grounding links expire, so they are resolved now rather than when the result is read.
-        cited_text = "\n".join([response, stored.get("plan_markdown") or ""])
-        if citations.links_in(cited_text):
+        # Only a job allowed to search contacts Google; a reply that quotes old links stays offline.
+        structured = json.dumps(result["structured_output"]) if "structured_output" in result else ""
+        cited_text = "\n".join([response, structured, stored.get("plan_markdown") or ""])
+        if self.job.get("web") and citations.links_in(cited_text):
             stored["cited_links"] = citations.resolve(cited_text)
         if self.leftover_container:
             # The turn's container may still be changing the working copy, so

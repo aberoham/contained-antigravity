@@ -9,10 +9,12 @@ redirect service, which agy already used, and never the cited site.
 
 from __future__ import annotations
 
+import queue
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 from urllib.parse import urlsplit
 
@@ -20,6 +22,8 @@ REDIRECT_LINK = re.compile(r"https://vertexaisearch\.cloud\.google\.com/groundin
 MAX_LINKS = 200
 TIMEOUT_SECONDS = 10
 WORKERS = 8
+# The whole batch gets this long, so a network fault delays a job's result by at most this much.
+BUDGET_SECONDS = 30
 
 Resolver = Callable[[str], Optional[str]]
 
@@ -53,21 +57,45 @@ def links_in(text: str) -> list[str]:
     return list(dict.fromkeys(REDIRECT_LINK.findall(text or "")))
 
 
-def resolve(text: str, resolver: Resolver = _location) -> dict[str, str | None]:
+def _attempt(resolver: Resolver, link: str) -> str | None:
+    """Two tries at one link; a live run of 41 links lost one to a fault that a retry cleared."""
+    for _ in range(2):
+        try:
+            target = resolver(link)
+        except Exception:  # noqa: BLE001 - any failure leaves the link unresolved, never fails the job
+            target = None
+        if target:
+            return target
+    return None
+
+
+def resolve(text: str, resolver: Resolver = _location, budget: float = BUDGET_SECONDS) -> dict[str, str | None]:
     """Map each grounding link in text to its target, with None for a link that did not resolve.
 
-    Links beyond MAX_LINKS are left out, so they stay as redirect links in the result.
+    Best effort: links beyond MAX_LINKS, and links still pending when the budget runs out, stay
+    unresolved. Worker threads are daemons, so a hung lookup cannot hold the process open.
     """
     links = links_in(text)[:MAX_LINKS]
-    if not links:
-        return {}
+    results: dict[str, str | None] = dict.fromkeys(links)
+    pending: queue.Queue[str] = queue.Queue()
+    for link in links:
+        pending.put(link)
 
-    def attempt(link: str) -> str | None:
-        # A live run of 41 links lost one to a transient failure that a second request resolved.
-        return resolver(link) or resolver(link)
+    def work() -> None:
+        while True:
+            try:
+                link = pending.get_nowait()
+            except queue.Empty:
+                return
+            results[link] = _attempt(resolver, link)
 
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        return dict(zip(links, pool.map(attempt, links)))
+    threads = [threading.Thread(target=work, daemon=True) for _ in range(min(WORKERS, len(links)))]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + budget
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    return dict(results)
 
 
 def rewrite(text: str, resolved: dict[str, str | None]) -> str:

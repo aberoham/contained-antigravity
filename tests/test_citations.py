@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -96,3 +97,45 @@ def test_base64_padding_is_part_of_the_link():
     padded = LINK + "Pad=="
     stored = {"response": f"See [x]({padded}).", "cited_links": citations.resolve(padded, lambda url: url + "#ok")}
     assert "See [x](" + padded + "#ok)." in render.result_text(JOB, stored)
+
+
+def test_a_failing_resolver_leaves_links_unresolved():
+    def boom(url: str) -> str | None:
+        raise RuntimeError("bad status line")
+
+    assert citations.resolve(A, boom) == {A: None}
+
+
+def test_the_batch_stops_at_its_budget():
+    import time
+
+    release = threading.Event()
+
+    def hang(url: str) -> str | None:
+        release.wait(5)
+        return "https://late.example/"
+
+    started = time.monotonic()
+    assert citations.resolve(A, hang, budget=0.2) == {A: None}
+    assert time.monotonic() - started < 2
+    release.set()
+
+
+def test_links_only_in_a_structured_review_are_rewritten():
+    job = {"id": "review-1", "kind": "review", "status": "completed"}
+    review = {"verdict": "approve", "summary": f"See {A}", "findings": [], "next_steps": []}
+    text = render.result_text(job, {"response": "", "review": review, "cited_links": {A: "https://a.example/"}})
+    assert A not in text and "https://a.example/" in text
+
+
+def test_a_resolved_address_survives_read_only_path_rewriting():
+    job = dict(JOB, worktree="/wt", repo_root="/repo", target={"head_commit": "abc"})
+    stored = {"response": f"Source {A}", "cited_links": {A: "https://x.example/?path=/repo/docs&w=/wt"}}
+    assert "https://x.example/?path=/repo/docs&w=/wt" in render.result_text(job, stored)
+
+
+def test_a_job_without_web_never_resolves_links(companion):
+    proc = companion.run("task", "--no-os-sandbox", "--read-only", "look", scenario="cited")
+    stored = json.loads((companion.job_dir(companion.job()["id"]) / "result.json").read_text())
+    assert "cited_links" not in stored
+    assert LINK + "fake==" in proc.stdout and "Cited links" not in proc.stdout

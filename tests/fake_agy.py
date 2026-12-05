@@ -404,6 +404,11 @@ def main() -> int:
         result(conversation, json.dumps(review), structured_output=review)
         return 0
 
+    if scenario == "cited":
+        link = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQfake=="
+        result(conversation, f"Adverity hosts data in the EU ([adverity.com]({link})).")
+        return 0
+
     if scenario == "plan":
         brain.mkdir(parents=True, exist_ok=True)
         plan = brain / "implementation_plan.md"
