@@ -44,12 +44,19 @@ def _location(url: str) -> str | None:
         with opener.open(request, timeout=TIMEOUT_SECONDS):
             return None
     except urllib.error.HTTPError as error:
-        target = error.headers.get("Location") if 300 <= error.code < 400 else None
+        with error:
+            target = error.headers.get("Location") if 300 <= error.code < 400 else None
     except (OSError, ValueError):
         return None
-    if not target or urlsplit(target).scheme not in ("http", "https"):
-        return None
-    return target
+    return target if target and _is_web_address(target) else None
+
+
+def _is_web_address(target: str) -> bool:
+    """An http(s) address with a host and no whitespace or control characters, safe to print on one line."""
+    if any(char.isspace() or not char.isprintable() for char in target):
+        return False
+    parts = urlsplit(target)
+    return parts.scheme in ("http", "https") and bool(parts.netloc)
 
 
 def links_in(text: str) -> list[str]:
@@ -57,9 +64,11 @@ def links_in(text: str) -> list[str]:
     return list(dict.fromkeys(REDIRECT_LINK.findall(text or "")))
 
 
-def _attempt(resolver: Resolver, link: str) -> str | None:
+def _attempt(resolver: Resolver, link: str, deadline: float) -> str | None:
     """Two tries at one link; a live run of 41 links lost one to a fault that a retry cleared."""
     for _ in range(2):
+        if time.monotonic() >= deadline:
+            return None
         try:
             target = resolver(link)
         except Exception:  # noqa: BLE001 - any failure leaves the link unresolved, never fails the job
@@ -81,18 +90,20 @@ def resolve(text: str, resolver: Resolver = _location, budget: float = BUDGET_SE
     for link in links:
         pending.put(link)
 
+    deadline = time.monotonic() + budget
+
     def work() -> None:
-        while True:
+        # No lookup or retry starts after the deadline; one already running ends within its socket timeout.
+        while time.monotonic() < deadline:
             try:
                 link = pending.get_nowait()
             except queue.Empty:
                 return
-            results[link] = _attempt(resolver, link)
+            results[link] = _attempt(resolver, link, deadline)
 
     threads = [threading.Thread(target=work, daemon=True) for _ in range(min(WORKERS, len(links)))]
     for thread in threads:
         thread.start()
-    deadline = time.monotonic() + budget
     for thread in threads:
         thread.join(max(0.0, deadline - time.monotonic()))
     return dict(results)

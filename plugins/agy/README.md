@@ -243,7 +243,7 @@ the hook allowed it, on the host and in the container.
   plugin sends each such link a HEAD request (to Google's redirect service
   only, never the cited site), replaces it in the result with the address it
   redirects to, and says how many it resolved. This is best effort: it
-  covers the first 200 distinct links and stops after 30 seconds, and a link
+  covers the first 200 distinct links and starts no lookup after 30 seconds, and a link
   that fails or is not reached stays in redirect form. The links expire, so
   this happens when the round ends. A job without `--web` sends no such
   request. A resolved address is where agy's source was, not proof that the page

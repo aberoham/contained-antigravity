@@ -20,6 +20,8 @@ class Handler(BaseHTTPRequestHandler):
             "/docs": "https://docs.example.com/intro.html",
             "/script": "javascript:alert(1)",
             "/empty": "",
+            "/nohost": "https:///path",
+            "/control": "https://a.example/\x1bX",
         }
         if self.path not in targets:
             self.send_response(200)
@@ -46,7 +48,7 @@ def test_location_reads_the_redirect_without_following_it(server):
     assert citations._location(server + "/docs") == "https://docs.example.com/intro.html"
 
 
-@pytest.mark.parametrize("path", ["/page", "/script", "/empty"])
+@pytest.mark.parametrize("path", ["/page", "/script", "/empty", "/nohost", "/control"])
 def test_location_refuses_non_redirects_and_non_web_targets(server, path):
     assert citations._location(server + path) is None
 
@@ -139,3 +141,24 @@ def test_a_job_without_web_never_resolves_links(companion):
     stored = json.loads((companion.job_dir(companion.job()["id"]) / "result.json").read_text())
     assert "cited_links" not in stored
     assert LINK + "fake==" in proc.stdout and "Cited links" not in proc.stdout
+
+
+@pytest.mark.parametrize("target", ["https://a.example/x\ny", "https://a.example/\u2028", "https://a.example/ x"])
+def test_an_address_that_would_break_a_line_is_refused(target):
+    assert not citations._is_web_address(target)
+
+
+def test_no_lookup_starts_after_the_budget():
+    import time
+
+    started: list[str] = []
+
+    def slow(url: str) -> str | None:
+        started.append(url)
+        time.sleep(0.3)
+        return None
+
+    text = " ".join(f"{LINK}n{i}" for i in range(citations.WORKERS * 4))
+    citations.resolve(text, slow, budget=0.1)
+    time.sleep(0.8)
+    assert len(started) == citations.WORKERS
