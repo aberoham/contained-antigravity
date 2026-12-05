@@ -16,7 +16,7 @@ agy has presented invented text as a verbatim copy of a real file, with wrong na
 - Check names agy gives for files, functions, settings, projects and commands.
 - In your reply, say which claims you checked and which you could not. Mark a claim that failed the check as wrong and show what the file actually says. Do not silently fix it.
 - For plans, check any step that tells the reader to copy something "exactly" or "verbatim" against the source.
-- A claim agy says it took from the web rests only on the queries under `Web searches`. agy's events do not carry the search results, so the plugin cannot confirm a URL agy cites; open the URL before relaying the claim, or label it unverified. When the result says web search was off, or that no search ran or succeeded, treat agy's documentation claims as inferred.
+- A claim agy says it took from the web rests only on the queries under `Web searches`. agy cites Google grounding redirect links whose target it never sees; the plugin resolves them to the source address when the job finishes and says how many it resolved. A resolved address shows where the link led, not that the page supports the claim, and agy did not read the page; open the URL before relaying the claim, or label it unverified. A link left in `grounding-api-redirect` form did not resolve. When the result says web search was off, or that no search ran or succeeded, treat agy's documentation claims as inferred.
 
 ## Presentation
 

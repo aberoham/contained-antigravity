@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from . import agybin, container, failure, gitctx, sandbox
+from . import agybin, citations, container, failure, gitctx, sandbox
 from .policy import WEB_SEARCH_TOOL, WRITE_TOOLS
 from .state import JobStore, now_iso, read_json, write_json
 
@@ -623,6 +623,10 @@ class JobRunner:
             if plan_text is not None:
                 stored["plan_path"] = str(plan_file)
                 stored["plan_markdown"] = plan_text
+        # Grounding links expire, so they are resolved now rather than when the result is read.
+        cited_text = "\n".join([response, stored.get("plan_markdown") or ""])
+        if citations.links_in(cited_text):
+            stored["cited_links"] = citations.resolve(cited_text)
         if self.leftover_container:
             # The turn's container may still be changing the working copy, so
             # nothing is exported from it.
