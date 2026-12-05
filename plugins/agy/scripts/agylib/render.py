@@ -8,7 +8,7 @@ import re
 from typing import Any
 from urllib.parse import unquote
 
-from . import failure
+from . import citations, failure
 from .state import now_iso, parse_iso
 
 WEB_OUTCOMES = ("ran", "failed", "unfinished")
@@ -183,6 +183,9 @@ def _review_text(review: dict[str, Any]) -> str:
 def result_text(job: dict[str, Any], stored: dict[str, Any] | None) -> str:
     """Render a result, with paths in the job's working copy mapped back to the repository."""
     text = _result_text(job, stored)
+    # Only a --web round tries to resolve links, so only such a round reports how many it resolved.
+    cited = (stored or {}).get("cited_links") or {}
+    links = citations.summary(text, cited) if "cited_links" in (stored or {}) else []
     worktree, root = job.get("worktree"), job.get("repo_root")
     # A read-only job's working copy matches the repository, so its paths can
     # point at the user's files. A task's edits exist only in its working copy
@@ -198,8 +201,9 @@ def result_text(job: dict[str, Any], stored: dict[str, Any] | None) -> str:
             # The user's checkout holds some other commit, so a path there is not the reviewed file.
             text = re.sub(r"(?<![\w.:/-])" + re.escape(root.rstrip("/") + "/"), "", text)
             text += f"\nPaths and lines are as of {head}; read a file with `git show {head}:<path>`."
-    # Added after the path rewriting, which would otherwise decode and alter a query.
-    web = "\n".join(_web_lines(stored or {}))
+    # Applied after the path rewriting, which would otherwise decode and alter a query or a source address.
+    text = citations.rewrite(text, cited)
+    web = "\n".join(_web_lines(stored or {}) + links)
     return f"{text}{web}\n\n{next_steps(job, stored)}"
 
 

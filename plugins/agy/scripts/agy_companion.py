@@ -407,8 +407,9 @@ def policy_for(record: dict[str, Any]) -> dict[str, Any]:
 WEB_NOTE = (
     "\n\nYou may use the search_web tool to check public documentation. Search queries go to Google, so "
     "never put repository contents, file contents, credentials or internal names in a query. "
-    "read_url_content is not available. For each claim that rests on a search, name the query and the URL "
-    "you rely on; label anything you could not check as inferred.\n"
+    "read_url_content is not available, so you see search snippets, not pages: never say you opened, "
+    "read or accessed a page. Cite the link the search returned. For each claim that rests on a search, "
+    "name the query and the URL you rely on; label anything you could not check as inferred.\n"
 )
 
 

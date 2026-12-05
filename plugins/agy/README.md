@@ -237,10 +237,17 @@ the hook allowed it, on the host and in the container.
   the latest round only: a follow-up replaces it, and the job's round table
   keeps only a count. Earlier rounds' searches remain in the job's
   `events.ndjson`.
-  agy's events and log carry the query but not the results, so the plugin
-  cannot confirm a URL agy cites; check it before you rely on it. Many of
-  agy's citations are `vertexaisearch.cloud.google.com/grounding-api-redirect/`
-  links, whose target agy did not see. When the
+  agy's events and log carry the query but not the results. agy cites its
+  sources as `vertexaisearch.cloud.google.com/grounding-api-redirect/` links,
+  whose target agy did not see. When a round of a `--web` job ends, the
+  plugin sends each such link a HEAD request (to Google's redirect service
+  only, never the cited site), replaces it in the result with the address it
+  redirects to, and says how many it resolved. This is best effort: it
+  covers the first 200 distinct links and starts no lookup after 30 seconds, and a link
+  that fails or is not reached stays in redirect form. The links expire, so
+  this happens when the round ends. A job without `--web` sends no such
+  request. A resolved address is where agy's source was, not proof that the page
+  says what agy claims; check it before you rely on it. When the
   flag was on but no search ran or succeeded in the round, the result says
   so. When the flag was off, the result still lists what agy tried.
 - **The trade-off.** A search query is an outbound channel to Google's
