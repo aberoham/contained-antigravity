@@ -56,7 +56,7 @@ def _is_web_address(target: str) -> bool:
     if any(char.isspace() or not char.isprintable() for char in target):
         return False
     parts = urlsplit(target)
-    return parts.scheme in ("http", "https") and bool(parts.netloc)
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
 
 
 def links_in(text: str) -> list[str]:

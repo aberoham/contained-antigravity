@@ -143,7 +143,9 @@ def test_a_job_without_web_never_resolves_links(companion):
     assert LINK + "fake==" in proc.stdout and "Cited links" not in proc.stdout
 
 
-@pytest.mark.parametrize("target", ["https://a.example/x\ny", "https://a.example/\u2028", "https://a.example/ x"])
+@pytest.mark.parametrize(
+    "target", ["https://:443/path", "https://a.example/x\ny", "https://a.example/\u2028", "https://a.example/ x"]
+)
 def test_an_address_that_would_break_a_line_is_refused(target):
     assert not citations._is_web_address(target)
 
