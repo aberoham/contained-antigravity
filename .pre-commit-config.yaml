@@ -1,0 +1,45 @@
+# Run with prek (https://prek.j178.dev): `uv run --only-group dev prek install`
+# once, then hooks run on each commit; `uv run --only-group dev prek run --all-files`
+# checks everything. Tool versions come from pyproject.toml's dev group.
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked --only-group dev ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --locked --only-group dev ruff format
+        language: system
+        types: [python]
+      - id: ty
+        name: ty check
+        entry: uv run --locked --only-group dev ty check plugins tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: zizmor
+        name: zizmor
+        entry: uv run --locked --only-group dev zizmor --offline .github
+        language: system
+        files: ^\.github/
+        pass_filenames: false
+      # The fast structure and prompt checks. The full suite, including the
+      # container tests, runs in CI and before a pull request is opened.
+      - id: structure-tests
+        name: plugin structure and shell-quoting tests
+        entry: uv run --locked --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py
+        language: system
+        files: ^(plugins/agy/|\.claude-plugin/|tests/test_plugin_structure\.py|tests/test_shell_snippets\.py)
+        pass_filenames: false

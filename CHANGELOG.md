@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Future c
 
 ## Unreleased
 
+### Added
+
+- The README has a setup prompt that Claude Code or Codex follows to check agy, install the plugin, build the container image and run the setup check ([PR #48](https://github.com/aberoham/contained-antigravity/pull/48)).
+
+### Changed
+
+- The container image's label is now `contained-antigravity.image`; `containers/build.sh` also removes untagged images left under the old `agy-cc.image` label, so the next build cleans up after the rename ([PR #48](https://github.com/aberoham/contained-antigravity/pull/48)).
+- Development tools are pinned once, in `pyproject.toml`'s dev group and the committed `uv.lock`, which CI, prek and Dependabot all use; prek hooks run ruff, ty, zizmor and the structure tests on each commit ([PR #48](https://github.com/aberoham/contained-antigravity/pull/48)).
+
 ### Security
 
 - The plugin's PreToolUse hook denies a tool call whenever it cannot reach a decision, because agy 1.5.25 lets a call through when its hook exits non-zero, prints invalid JSON, cannot start or times out. Import errors, input that is not valid JSON and policy stalls past 20 seconds print a deny with exit 0, a shell fallback prints a deny when Python or the hook script cannot start, and the `web` and `writable` policy flags take effect only when they are JSON `true` ([PR #46](https://github.com/aberoham/contained-antigravity/pull/46)).

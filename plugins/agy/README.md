@@ -10,6 +10,8 @@ Run isolated read-only and adversarial code reviews with Google's Antigravity CL
 
 ## Install
 
+To have Claude Code or Codex do the install for you, paste the [setup prompt](https://github.com/aberoham/contained-antigravity#setup-prompt) into it.
+
 - **Claude Code:** Run `/plugin marketplace add aberoham/contained-antigravity` (or `/plugin marketplace add ./` locally), then `/plugin install agy@contained-antigravity` and `/agy:setup`. Update via `/plugin marketplace update contained-antigravity` and `/plugin`.
 - **Codex CLI:** Run `codex plugin marketplace add aberoham/contained-antigravity` then `codex plugin add agy@contained-antigravity` to install the agy skills without cloning (for local plugin development, run `codex plugin marketplace add .` from a checkout instead).
 

@@ -1,7 +1,7 @@
 # Development tooling only. The plugin itself uses the standard library and
 # runs on Python 3.9 or later, including the macOS system Python.
 [project]
-name = "agy-plugin-cc"
+name = "contained-antigravity"
 version = "0.0.0"
 requires-python = ">=3.9"
 
@@ -25,8 +25,15 @@ python-version = "3.9"
 extra-paths = ["plugins/agy/scripts", "tests"]
 
 [dependency-groups]
+# The one list of development tool versions. CI, prek and AGENTS.md all run
+# these through uv.lock, and Dependabot proposes updates. pytest 9 needs
+# Python 3.10, so the Python 3.9 test run uses the last 8.x release, and
+# zizmor needs Python 3.11.
 dev = [
+    "prek==0.6.0",
+    "pytest==8.4.2 ; python_full_version < '3.10'",
     "pytest==9.2.0 ; python_full_version >= '3.10'",
     "ruff==0.17.6",
-    "ty==0.0.107",
+    "ty==1.1.0",
+    "zizmor==1.33.1 ; python_full_version >= '3.11'",
 ]

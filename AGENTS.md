@@ -10,21 +10,33 @@ Repository guidance for coding and review agents working on `contained-antigravi
   - Quote any YAML Ain't Markup Language (YAML) frontmatter scalar containing `: ` across `agents/*.md`, `commands/*.md` and `skills/*/SKILL.md` (standard-library tests validate frontmatter without PyYAML).
   - Every `plugins/agy/skills/*/SKILL.md` requires a `description` frontmatter field and a `## Gotchas` heading.
 
-## Running checks without slowdowns or Docker lock collisions
+## Development setup and checks
 
-Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13` (note that `ci.yml` pins tool versions independently of `pyproject.toml`):
+Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the SHA-pinned actions. Do not pin a tool version anywhere else.
+
+Set up once per clone:
 
 ```text
-uvx ruff@0.16.6 check plugins tests
-uvx ruff@0.16.6 format --check plugins tests
-uvx --python 3.13 --with pytest==9.1.1 ty@0.0.78 check plugins tests
-uv run --no-project --python 3.9 --with 'pytest>=8.4,<10' pytest -q
+uv run --only-group dev prek install
 ```
 
+prek then runs on each commit: ruff (fixing and formatting), ty, zizmor on `.github/`, standard file checks, and the plugin structure and shell-quoting tests. Run every hook with `uv run --only-group dev prek run --all-files`.
+
+Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md`, `LICENSE`, `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills` is tested and still runs CI. CI's commands are:
+
+```text
+uv run --locked --only-group dev ruff check plugins tests
+uv run --locked --only-group dev ruff format --check plugins tests
+uv run --locked --only-group dev ty check plugins tests
+uv run --locked --only-group dev pytest -q
+```
+
+Add `--python 3.9` to the `pytest` line to test on the oldest supported Python; the dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10.
+
 - **Scope iterative test runs.** Unscoped `pytest` exercises real stall, session-expiry and process-termination timers, macOS `sandbox-exec`, and a Docker image build in `tests/test_real_container.py`. During iterative edits and review passes, run targeted files or `-k` filters:
-  - Structure and shell-quoting checks: `pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`
-  - Companion and prompt checks: `pytest -q tests/test_companion.py tests/test_review_refs.py tests/test_failure.py`
-- **Never run `tests/test_real_container.py` in two processes at once.** Its module fixture runs `docker image prune --force --filter label=agy-cc.image=test`, and Docker fails concurrent prune calls with `a prune operation is already running`. Run the full suite (including `test_real_container.py`) once serially before opening or merging a pull request.
+  - Structure and shell-quoting checks: `uv run --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`
+  - Companion and prompt checks: `uv run --only-group dev pytest -q tests/test_companion.py tests/test_review_refs.py tests/test_failure.py`
+- **Never run `tests/test_real_container.py` in two processes at once.** Its module fixture runs `docker image prune --force --filter label=contained-antigravity.image=test`, and Docker fails concurrent prune calls with `a prune operation is already running`. Run the full suite (including `test_real_container.py`) once serially before opening or merging a pull request.
 - **Keep external review passes fast.** When running `codex exec -s read-only` (or another review agent) over a diff here, tell it in the prompt to run targeted test files rather than the unscoped suite, and do not run `test_real_container.py` on the host at the same time.
 
 ## Multi-round job invariants (`agy_companion.py`, `agylib/`)
