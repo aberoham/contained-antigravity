@@ -72,9 +72,10 @@ jobs:
       - name: Audit workflows with zizmor
         run: uv run --locked --only-group dev zizmor --offline .github
 
+  # On main this also catches two pull requests that bumped to the same
+  # version and merged one after the other.
   version:
     name: version bump
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,5 +84,5 @@ jobs:
           fetch-depth: 0
       - name: Require a Codex manifest version bump when the plugin changes
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: scripts/check-version-bump.sh "$BASE_SHA"

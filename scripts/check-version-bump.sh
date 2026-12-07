@@ -20,15 +20,26 @@ fi
 read_version='import json, sys; print(json.load(sys.stdin)["version"])'
 old="$(git show "${base}:${manifest}" | python3 -c "${read_version}")"
 new="$(python3 -c "${read_version}" <"${manifest}")"
-if [[ "${old}" == "${new}" ]]; then
-    echo "::error file=${manifest}::Plugin files changed but the Codex manifest version is still ${old}. Bump it and add a CHANGELOG.md heading for the new version."
+# The new version must be MAJOR.MINOR.PATCH and higher than the base's.
+if ! python3 - "${old}" "${new}" <<'PY'; then
+import re
+import sys
+
+old, new = sys.argv[1:]
+semver = re.compile(r"\d+\.\d+\.\d+")
+if not semver.fullmatch(new):
+    sys.exit(f"version {new!r} is not MAJOR.MINOR.PATCH")
+if semver.fullmatch(old) and tuple(map(int, new.split("."))) <= tuple(map(int, old.split("."))):
+    sys.exit(f"version {new} is not higher than {old}")
+PY
+    echo "::error file=${manifest}::Plugin files changed, so the Codex manifest version must rise above ${old} (it is ${new}). Bump it and add a CHANGELOG.md heading for the new version."
     printf '%s\n' "${changed}"
     exit 1
 fi
 
 heading="$(grep -m1 '^## ' CHANGELOG.md)"
-if [[ "${heading}" != "## ${new} "* ]]; then
-    echo "::error file=CHANGELOG.md::The newest changelog heading is '${heading}', but the Codex manifest version is ${new}."
+if ! [[ "${heading}" =~ ^"## ${new} ("[0-9]{4}-[0-9]{2}-[0-9]{2}")"$ ]]; then
+    echo "::error file=CHANGELOG.md::The newest changelog heading is '${heading}'; it must be '## ${new} (YYYY-MM-DD)'."
     exit 1
 fi
-echo "Version bumped from ${old} to ${new}; CHANGELOG.md heading matches."
+echo "Version raised from ${old} to ${new}; CHANGELOG.md heading matches."
