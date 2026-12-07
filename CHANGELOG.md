@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.4.1 (2026-12-07)
+
+### Security
+
+- Container jobs run the plugin's PreToolUse hook again with agy 1.5.24, the version in a container image built now. That agy runs user hooks from `~/.gemini/config/hooks.json` and did not run the plugin's hook from `~/.gemini/antigravity-cli/hooks.json`, so container jobs could use web search without `--web`, and the browser, Model Context Protocol (MCP) and subagent tools. The container now mounts the read-only hook at both paths. Rebuilding the image is not needed ([PR #49](https://github.com/aberoham/contained-antigravity/pull/49)).
+
 ## 0.4.0 (2026-12-07)
 
 ### Added

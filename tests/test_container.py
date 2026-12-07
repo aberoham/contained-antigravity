@@ -128,13 +128,15 @@ def test_review_runs_in_a_container_with_only_the_job_paths_mounted(contained, r
     # Exactly these, and nothing else: the job record, the result and the
     # sign-in home stay outside.
     job_dir = job_mount.parent
-    home_hooks = job_mount / "home" / ".gemini" / "antigravity-cli" / "hooks.json"
+    gemini = job_mount / "home" / ".gemini"
     assert volumes == [
         f"{worktree}:{worktree}:ro",  # a review never edits the copy
         f"{job_mount}:{job_mount}",
         f"{job['plugin_root']}:{job['plugin_root']}:ro",
         f"{job_dir / 'policy.json'}:{job_dir / 'policy.json'}:ro",  # agy cannot change its policy
-        f"{job_dir / 'container-hooks.json'}:{home_hooks}:ro",  # nor remove the hook
+        # nor remove the hook, at either place agy reads it
+        f"{job_dir / 'container-hooks.json'}:{gemini / 'antigravity-cli' / 'hooks.json'}:ro",
+        f"{job_dir / 'container-hooks.json'}:{gemini / 'config' / 'hooks.json'}:ro",
     ]
     assert not any(str(repo) in v or str(signin) in v for v in volumes)
     log_file = Path(run[run.index("--log-file") + 1])

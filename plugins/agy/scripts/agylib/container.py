@@ -91,6 +91,11 @@ KEYCHAIN_ACCOUNT = "antigravity"
 KEYRING_PREFIX = "go-keyring-base64:"
 DEFAULT_SETTINGS = {"enableTerminalSandbox": False}
 HOOKS_FILE = "hooks.json"  # agy reads PreToolUse hooks from this file in its home
+# The directories under ~/.gemini where agy looks for HOOKS_FILE. agy 1.5.24
+# runs the hooks in config/ and, when only antigravity-cli/ has the file, logs
+# that it loaded the hook but never runs it (observed 7 December 2026). The
+# container mounts the trusted copy at both, so either layout gets the hook.
+HOOK_DIRS = ("antigravity-cli", "config")
 JOB_HOOKS = "container-hooks.json"  # the trusted copy, in the job directory, mounted over the home's
 POLICY_FILE = "policy.json"
 
@@ -293,8 +298,8 @@ def seed_home(job_dir: Path, hooks: bytes | None = None) -> Path:
     independently stay valid until the pool session ends.
 
     With hooks, the job directory gets the trusted copy that the container
-    mounts read-only over the home's hooks.json, and the home gets the same
-    bytes as the mount point.
+    mounts read-only over each of the home's hooks.json files (HOOK_DIRS),
+    and the home gets the same bytes at each mount point.
     """
     if hooks is not None:
         (job_dir / JOB_HOOKS).write_bytes(hooks)
@@ -316,6 +321,15 @@ def seed_home(job_dir: Path, hooks: bytes | None = None) -> Path:
             _write_private(fd, HOOKS_FILE, hooks)
     finally:
         os.close(fd)
+    if hooks is not None:
+        for directory in HOOK_DIRS[1:]:
+            fd = os.open(str(job_dir), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                for name in (JOB_MOUNT, "home", ".gemini", directory):
+                    fd = _descend(fd, name)
+                _write_private(fd, HOOKS_FILE, hooks)
+            finally:
+                os.close(fd)
     return job_home(job_dir)
 
 
@@ -592,7 +606,7 @@ class Mounts:
         for path in (policy, hooks):
             if not path.is_file():
                 raise RuntimeError(f"the job's {path.name} has not been written")
-        home_hooks = self.home / ".gemini" / "antigravity-cli" / HOOKS_FILE
+        home_hooks = [self.home / ".gemini" / directory / HOOKS_FILE for directory in HOOK_DIRS]
         command = [
             str(binary),
             "run",
@@ -608,7 +622,7 @@ class Mounts:
             f"--volume={self.plugin_root}:{self.plugin_root}:ro",
             # Read-only, so agy cannot change its own policy or remove the hook.
             f"--volume={policy}:{policy}:ro",
-            f"--volume={hooks}:{home_hooks}:ro",
+            *(f"--volume={hooks}:{target}:ro" for target in home_hooks),
         ]
         for directory in self.read_dirs:
             command.append(f"--volume={directory}:{directory}:ro")

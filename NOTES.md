@@ -91,6 +91,17 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
 
 - Hook deny of `write_file` confirmed: no file was created, and the step had
   `state: "ERROR"`.
+- **agy 1.5.24 in the container runs user hooks only from
+  `~/.gemini/config/hooks.json`** (observed 7 December 2026, container
+  image built with agy 1.5.24). With the plugin's hook mounted only at
+  `~/.gemini/antigravity-cli/hooks.json`, agy tried to move that file to
+  `config/hooks.json` (the rename failed, "device or resource busy", because
+  the file is a read-only mount), logged `loaded 1 named hooks from 1
+  hooks.json file(s)`, and never ran the hook: a container task without
+  `--web` ran `search_web`, and no `hook.ndjson` was written. The plugin as
+  it was before PR #46 behaved the same, so the gap predates that change.
+  With the same file also mounted at `config/hooks.json`, agy logged `from 2
+  hooks.json file(s)` and the hook denied the search with the web-off reason.
 - **agy 1.5.25 fails open on a broken hook, and runs hook commands through a
   shell** (observed 7 December 2026, host workspace `.agents/hooks.json`).
   Each of these handlers let a file read through, and agy printed the file:
