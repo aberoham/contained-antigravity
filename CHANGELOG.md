@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Future c
 
 ## Unreleased
 
+### Security
+
+- The plugin's PreToolUse hook denies a tool call whenever it cannot reach a decision, because agy 1.5.25 lets a call through when its hook exits non-zero, prints invalid JSON, cannot start or times out. Import errors, malformed input and stalls past 20 seconds print a deny with exit 0, a shell fallback prints a deny when Python or the hook script cannot start, and policy flags must be JSON `true` to grant web search or writes ([PR #46](https://github.com/aberoham/contained-antigravity/pull/46)).
+
 ## 0.3.0 (Codex preview)
 
 ### Added

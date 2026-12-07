@@ -80,12 +80,14 @@ def main() -> int:
                     "source": "hook",
                 },
             )
-        print(json.dumps({"decision": result.decision, "reason": result.reason}))
+        output = {"decision": result.decision, "reason": result.reason}
     except Exception as exc:  # noqa: BLE001 - fail closed on anything
-        print(json.dumps({"decision": "deny", "reason": f"agy plugin hook error: {exc}"}))
+        output = {"decision": "deny", "reason": f"agy plugin hook error: {exc}"}
     finally:
         if has_alarm:
             signal.alarm(0)
+    # Print once, after the alarm is off: a second line would be invalid JSON, which agy treats as allow.
+    print(json.dumps(output))
     return 0
 
 

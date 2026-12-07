@@ -91,6 +91,14 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
 
 - Hook deny of `write_file` confirmed: no file was created, and the step had
   `state: "ERROR"`.
+- **agy 1.5.25 fails open on a broken hook, and runs hook commands through a
+  shell** (observed 7 December 2026, host workspace `.agents/hooks.json`). A
+  handler whose command was `exit 3` did not stop a file read: agy read and
+  printed the file. A handler whose command was
+  `touch <marker>; false || printf '%s\n' '{"decision":"deny",...}'` created
+  the marker and its deny stopped the read, so `;` and `||` are interpreted
+  by a shell. The plugin's hook therefore always exits 0 with a decision,
+  and its command ends in a `|| printf` deny fallback.
 - **A hook can hold a tool call.** A handler with `timeout: 600` slept 90
   seconds and then allowed `run_command`. agy waited, the tool step stayed
   `ACTIVE` with no stream events for 90 seconds, then finished `DONE` with
