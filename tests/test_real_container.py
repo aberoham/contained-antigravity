@@ -49,13 +49,16 @@ def image() -> str:
         capture_output=True,
         timeout=120,
     )
-    # Test images from before the project was renamed; absent on most machines.
-    subprocess.run(["docker", "image", "rm", "--force", "agy-cc-test-fake-agy"], capture_output=True, timeout=120)
-    subprocess.run(
-        ["docker", "image", "prune", "--force", "--filter", "label=agy-cc.image=test"],
+    # Test images from before the project was renamed, found by their label so
+    # no other image is touched; absent on most machines.
+    legacy = subprocess.run(
+        ["docker", "image", "ls", "--quiet", "--filter", "label=agy-cc.image=test"],
         capture_output=True,
+        text=True,
         timeout=120,
-    )
+    ).stdout.split()
+    if legacy:
+        subprocess.run(["docker", "image", "rm", "--force", *set(legacy)], capture_output=True, timeout=120)
     return IMAGE
 
 

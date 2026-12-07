@@ -19,7 +19,7 @@ you:
 ```text
 Set up https://github.com/aberoham/contained-antigravity for me.
 
-1. Run `"${AGY_BIN:-agy}" --version` and `"${AGY_BIN:-agy}" models`. If agy is missing, older than 1.5.10, or not signed in, stop and tell me what to install, or that I must run `agy` in a terminal to sign in. Do not try to sign in for me.
+1. Run `"${AGY_BIN:-agy}" --version` and `"${AGY_BIN:-agy}" models`. If agy is missing, older than 1.5.10, or not signed in, stop and tell me what to install, or that I must run `"${AGY_BIN:-agy}"` in a terminal to sign in. Do not try to sign in for me.
 2. Install the plugin for the client you are running in, with its command-line commands:
    - Claude Code: `claude plugin marketplace add aberoham/contained-antigravity`, then `claude plugin install agy@contained-antigravity`.
    - Codex: `codex plugin marketplace add aberoham/contained-antigravity`, then `codex plugin add agy@contained-antigravity`.
