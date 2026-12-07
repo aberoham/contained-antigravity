@@ -53,9 +53,11 @@ jobs:
         run: |
           uv run --locked --only-group dev ruff check plugins tests
           uv run --locked --only-group dev ruff format --check plugins tests
-          uv run --locked --only-group dev --python 3.13 ty check plugins tests
+          uv run --locked --only-group dev --isolated --python 3.13 ty check plugins tests
       - name: Tests
-        run: uv run --locked --only-group dev pytest -q
+        env:
+          MATRIX_PYTHON: ${{ matrix.python }}
+        run: uv run --locked --only-group dev --python "$MATRIX_PYTHON" pytest -q
 
   workflows:
     name: zizmor
