@@ -91,7 +91,8 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
 
 - Hook deny of `write_file` confirmed: no file was created, and the step had
   `state: "ERROR"`.
-- **agy 1.5.24 in the container runs user hooks only from
+- **agy 1.5.24 in the container did not run a hook that was only in
+  `~/.gemini/antigravity-cli/hooks.json`, and did run it from
   `~/.gemini/config/hooks.json`** (observed 7 December 2026, container
   image built with agy 1.5.24). With the plugin's hook mounted only at
   `~/.gemini/antigravity-cli/hooks.json`, agy tried to move that file to

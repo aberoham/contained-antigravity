@@ -267,6 +267,27 @@ def test_seeding_never_writes_through_a_link_a_round_planted(contained, repo, tm
     assert not (outside / "antigravity-oauth-token").exists()
 
 
+def test_seeding_replaces_a_fifo_or_hard_link_a_round_left(contained, repo, tmp_path):
+    contained.run("task", "fix the bug", scenario="container")
+    job = contained.job()
+    gemini = Path(job["worktree"]).parent.parent / "jobs" / job["id"] / "container" / "home" / ".gemini"
+    outside = tmp_path / "precious"
+    outside.write_text("precious\n")
+    # What a round could leave in the agent-writable home: a FIFO, which would
+    # block the next seeding, and a hard link to a file outside the home.
+    for name in ("config", "antigravity-cli"):
+        (gemini / name / "hooks.json").unlink()
+    os.mkfifo(gemini / "config" / "hooks.json")
+    os.link(outside, gemini / "antigravity-cli" / "hooks.json")
+    contained.run("task", "--resume-last", "carry on", scenario="container")
+    assert contained.job()["status"] != "failed"
+    assert outside.read_text() == "precious\n"
+    for name in ("config", "antigravity-cli"):
+        hooks = gemini / name / "hooks.json"
+        assert hooks.is_file() and hooks.stat().st_nlink == 1
+        assert "agy-plugin-policy" in hooks.read_text()
+
+
 def test_a_new_job_never_sees_another_jobs_home(contained, repo):
     contained.run("task", "fix the bug", scenario="container")
     first = contained.job()

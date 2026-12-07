@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 
 ### Security
 
-- Container jobs run the plugin's PreToolUse hook again with agy 1.5.24, the version in a container image built now. That agy runs user hooks from `~/.gemini/config/hooks.json` and did not run the plugin's hook from `~/.gemini/antigravity-cli/hooks.json`, so container jobs could use web search without `--web`, and the browser, Model Context Protocol (MCP) and subagent tools. The container now mounts the read-only hook at both paths. Rebuilding the image is not needed ([PR #49](https://github.com/aberoham/contained-antigravity/pull/49)).
+- Container jobs run the plugin's PreToolUse hook again. In an image built with agy 1.5.24, agy did not run the hook from `~/.gemini/antigravity-cli/hooks.json`, so the hook screened no tool calls: a container job without `--web` could search the web, and the browser, Model Context Protocol (MCP) and subagent tools went unchecked. The container now also mounts the read-only hook at `~/.gemini/config/hooks.json`, where that agy runs it. Rebuilding the image is not needed.
+- Seeding a container job's home replaces each file it writes instead of truncating it, so a FIFO or hard link a round left there can neither block the next round nor change a file outside the home ([PR #49](https://github.com/aberoham/contained-antigravity/pull/49)).
 
 ## 0.4.0 (2026-12-07)
 
