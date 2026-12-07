@@ -2,9 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/). Future changes go under **Unreleased** and are assigned a version and release date when released.
+The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
-## Unreleased
+## 0.4.0 (2026-12-07)
 
 ### Added
 
@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Future c
 ### Changed
 
 - The container image's label is now `contained-antigravity.image`; `containers/build.sh` also removes untagged images left under the old `agy-cc.image` label, so the next build cleans up after the rename ([PR #48](https://github.com/aberoham/contained-antigravity/pull/48)).
+- The Codex manifest version is bumped in every pull request that changes the plugin, because Codex installs from a local marketplace refresh only when it changes; a CI job enforces the bump and a matching changelog heading, and release tags are no longer made ([PR #48](https://github.com/aberoham/contained-antigravity/pull/48)).
 - Development tools are pinned once, in `pyproject.toml`'s dev group and the committed `uv.lock`, which CI, prek and Dependabot all use; prek hooks run ruff, ty, zizmor and the structure tests on each commit ([PR #48](https://github.com/aberoham/contained-antigravity/pull/48)).
 
 ### Security

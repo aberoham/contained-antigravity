@@ -39,6 +39,18 @@ Locally, run the last line as `uv run --locked --only-group dev --python 3.13 py
 - **Never run `tests/test_real_container.py` in two processes at once.** Its module fixture runs `docker image prune --force --filter label=contained-antigravity.image=test`, and Docker fails concurrent prune calls with `a prune operation is already running`. Run the full suite (including `test_real_container.py`) once serially before opening or merging a pull request.
 - **Keep external review passes fast.** When running `codex exec -s read-only` (or another review agent) over a diff here, tell it in the prompt to run targeted test files rather than the unscoped suite, and do not run `test_real_container.py` on the host at the same time.
 
+## Versions and the changelog
+
+How each client picks up a change decides the rule:
+
+- Claude Code installs record the commit they came from and update from `main`, so they need no version number. Keep `version` out of the Claude manifests (see above).
+- Codex installs from GitHub check the marketplace for new commits when a session starts and reinstall the plugin when there are any, whatever its version.
+- Codex installs from a local marketplace, such as a development checkout added with `codex plugin marketplace add .`, refresh their copy only when the `version` in `plugins/agy/.codex-plugin/plugin.json` changes.
+
+So every pull request that changes shipped plugin files (anything under `plugins/agy/` except its `README.md`) bumps that version: the patch number for fixes, the minor number for new features or breaking changes while the version is below 1.0. It also adds its `CHANGELOG.md` entries under a new heading `## <version> (<merge date, YYYY-MM-DD>)`. The `version bump` CI job (`scripts/check-version-bump.sh`) fails a pull request that changes plugin files without both. A pull request that changes only tests, CI or documents adds no version. If two open pull requests bump to the same number, the second to merge rebases and takes the next one.
+
+There are no release tags or GitHub releases; the changelog and the manifest version are the record. Before a pull request that changes how the companion drives agy, run `scripts/live-smoke.sh --apply` on a machine where agy is signed in.
+
 ## Multi-round job invariants (`agy_companion.py`, `agylib/`)
 
 Whenever changing flags, prompts, permissions, mounts or result rendering for `task`, trace all four round paths in both `container` and `host` isolation:

@@ -284,7 +284,8 @@ To test on the oldest supported Python, run
 including which tests to scope during edits and which must run before a
 pull request.
 
-Before a release, run `scripts/live-smoke.sh --apply` on a machine where agy
+Before a pull request that changes how the companion drives agy, run
+`scripts/live-smoke.sh --apply` on a machine where agy
 is signed in. It checks the companion's commands against the real agy.
 
 ## Licence
