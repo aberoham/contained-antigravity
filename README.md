@@ -19,14 +19,14 @@ you:
 ```text
 Set up https://github.com/aberoham/contained-antigravity for me.
 
-1. Run `agy --version` and `agy models`. If agy is missing, older than 1.5.10, or not signed in, stop and tell me what to install, or that I must run `agy` in a terminal to sign in. Do not try to sign in for me.
+1. Run `"${AGY_BIN:-agy}" --version` and `"${AGY_BIN:-agy}" models`. If agy is missing, older than 1.5.10, or not signed in, stop and tell me what to install, or that I must run `agy` in a terminal to sign in. Do not try to sign in for me.
 2. Install the plugin for the client you are running in, with its command-line commands:
    - Claude Code: `claude plugin marketplace add aberoham/contained-antigravity`, then `claude plugin install agy@contained-antigravity`.
    - Codex: `codex plugin marketplace add aberoham/contained-antigravity`, then `codex plugin add agy@contained-antigravity`.
    If the marketplace is already added, update it instead of adding it again.
 3. Clone the repository into a new directory under my home directory. If `docker info` succeeds, run `./containers/build.sh` from that clone to build the container image. If my network intercepts TLS and the build fails on certificates, read the README's Prerequisites and tell me which root certificates to put in `containers/certs/`. If Docker is not running, tell me that jobs will use host isolation.
-4. Run `python3 plugins/agy/scripts/agy_companion.py setup` from the clone and show me its output.
-5. Tell me to restart Claude Code, or open a new Codex thread, so the plugin loads, and suggest a first review to try.
+4. In Codex, run `python3 plugins/agy/scripts/agy_codex.py setup` from the clone and show me its output.
+5. Tell me to restart Claude Code and run `/agy:setup`, or to open a new Codex thread, so the plugin loads. Then suggest a first review to try.
 6. If `gh auth status` shows I am signed in to GitHub, ask me whether you should star aberoham/contained-antigravity. Star it with `gh api -X PUT user/starred/aberoham/contained-antigravity` only if I say yes.
 ```
 
@@ -272,7 +272,7 @@ Checks, matching CI:
 ```
 uv run --locked --only-group dev ruff check plugins tests
 uv run --locked --only-group dev ruff format --check plugins tests
-uv run --locked --only-group dev ty check plugins tests
+uv run --locked --only-group dev --python 3.13 ty check plugins tests
 uv run --locked --only-group dev pytest -q
 ```
 

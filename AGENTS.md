@@ -22,12 +22,12 @@ uv run --only-group dev prek install
 
 prek then runs on each commit: ruff (fixing and formatting), ty, zizmor on `.github/`, standard file checks, and the plugin structure and shell-quoting tests. Run every hook with `uv run --only-group dev prek run --all-files`.
 
-Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md`, `LICENSE`, `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills` is tested and still runs CI. CI's commands are:
+Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md` and the root `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills`, both `LICENSE` files and `plugins/agy/NOTICE` are tested and still run CI. CI's commands are:
 
 ```text
 uv run --locked --only-group dev ruff check plugins tests
 uv run --locked --only-group dev ruff format --check plugins tests
-uv run --locked --only-group dev ty check plugins tests
+uv run --locked --only-group dev --python 3.13 ty check plugins tests
 uv run --locked --only-group dev pytest -q
 ```
 

@@ -1,7 +1,8 @@
 name: CI
 
 # Documents that no check reads are skipped. The Markdown under
-# plugins/agy/{commands,agents,skills,codex-skills} is tested, so it still runs CI.
+# plugins/agy/{commands,agents,skills,codex-skills} and both LICENSE files and
+# plugins/agy/NOTICE are tested, so they still run CI.
 on:
   pull_request:
     paths-ignore:
@@ -9,10 +10,7 @@ on:
       - plugins/agy/README.md
       - CHANGELOG.md
       - NOTES.md
-      - LICENSE
       - NOTICE
-      - plugins/agy/LICENSE
-      - plugins/agy/NOTICE
   push:
     branches: [main]
     paths-ignore:
@@ -20,10 +18,7 @@ on:
       - plugins/agy/README.md
       - CHANGELOG.md
       - NOTES.md
-      - LICENSE
       - NOTICE
-      - plugins/agy/LICENSE
-      - plugins/agy/NOTICE
 
 permissions:
   contents: read
@@ -51,11 +46,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # Tool versions come from the dev group in pyproject.toml, locked in uv.lock.
+      # ty runs under Python 3.13 in every cell: with pytest 8.4 on Python 3.9 it
+      # reports false errors in pytest's own annotations. It still checks the
+      # code against Python 3.9, as pyproject.toml sets.
       - name: Lint and type check
         run: |
           uv run --locked --only-group dev ruff check plugins tests
           uv run --locked --only-group dev ruff format --check plugins tests
-          uv run --locked --only-group dev ty check plugins tests
+          uv run --locked --only-group dev --python 3.13 ty check plugins tests
       - name: Tests
         run: uv run --locked --only-group dev pytest -q
 
