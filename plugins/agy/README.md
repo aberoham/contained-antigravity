@@ -399,6 +399,16 @@ drives `/agy:setup` and `/agy:review` through `claude --plugin-dir`.
   session's job; `/agy:status --all` lists them. Run from a plain terminal,
   where no session id is set, the commands see every Claude job. Codex keeps
   jobs in `~/.cache/agy-codex/state` and uses full IDs across threads.
+- **The tool hook has two known gaps.** agy 1.5.25 allows a tool call when
+  the plugin's hook prints anything besides one JSON decision, or runs past
+  agy's 30-second limit. The hook covers its own errors, stalls and a failed
+  start, but not these two cases:
+  - Text that Python prints to stdout while it starts, such as from a
+    system-wide `sitecustomize` or `.pth` file, makes agy allow the call.
+    Only someone who can already change the system Python can cause this.
+  - The hook's 20-second timer starts after Python has started. If Python
+    takes more than about 10 seconds to start and the policy check then
+    stalls, agy's 30-second limit runs out first and agy allows the call.
 - **`/agy:apply` checks for drift.** It refuses when a file the task changed
   has changed in your checkout since the job started, in content or mode.
   `--force` skips that check; git still refuses a patch that does not apply.
