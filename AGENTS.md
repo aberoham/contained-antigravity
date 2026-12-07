@@ -12,7 +12,7 @@ Repository guidance for coding and review agents working on `contained-antigravi
 
 ## Development setup and checks
 
-Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the SHA-pinned actions. Do not pin a tool version anywhere else.
+Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the GitHub Actions, which the workflow pins to full commit hashes. Do not pin a tool version anywhere else.
 
 Set up once per clone:
 
@@ -22,16 +22,16 @@ uv run --only-group dev prek install
 
 prek then runs on each commit: ruff (fixing and formatting), ty, zizmor on `.github/`, standard file checks, and the plugin structure and shell-quoting tests. Run every hook with `uv run --only-group dev prek run --all-files`.
 
-Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md` and the root `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills`, both `LICENSE` files and `plugins/agy/NOTICE` are tested and still run CI. CI's commands are:
+Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md` and the root `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills`, both `LICENSE` files and `plugins/agy/NOTICE` are tested and still run CI. CI's commands are below; `MATRIX_PYTHON` is the cell's Python, `3.9` or `3.13`:
 
 ```text
 uv run --locked --only-group dev ruff check plugins tests
 uv run --locked --only-group dev ruff format --check plugins tests
-uv run --locked --only-group dev --python 3.13 ty check plugins tests
-uv run --locked --only-group dev pytest -q
+uv run --locked --only-group dev --isolated --python 3.13 ty check plugins tests
+uv run --locked --only-group dev --python "$MATRIX_PYTHON" pytest -q
 ```
 
-To test on the oldest supported Python, run `uv run --locked --only-group dev --isolated --python 3.9 pytest -q`. The dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10, and `--isolated` keeps the run out of the project's `.venv`, which other commands and prek use with Python 3.13 (`.python-version`). Swapping that environment's Python while a suite runs from it breaks the run.
+Locally, run the last line as `uv run --locked --only-group dev --python 3.13 pytest -q`, and on the oldest supported Python as `uv run --locked --only-group dev --isolated --python 3.9 pytest -q`. The dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10, and `--isolated` keeps the run out of the project's `.venv`, which other commands and prek use with Python 3.13 (`.python-version`). Swapping that environment's Python while a suite runs from it breaks the run.
 
 - **Scope iterative test runs.** Unscoped `pytest` exercises real stall, session-expiry and process-termination timers, macOS `sandbox-exec`, and a Docker image build in `tests/test_real_container.py`. During iterative edits and review passes, run targeted files or `-k` filters:
   - Structure and shell-quoting checks: `uv run --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`

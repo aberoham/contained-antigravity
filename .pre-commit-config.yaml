@@ -25,13 +25,13 @@ repos:
         types: [python]
       - id: ty
         name: ty check
-        entry: uv run --locked --only-group dev --python 3.13 ty check plugins tests
+        entry: uv run --locked --only-group dev --isolated --python 3.13 ty check plugins tests
         language: system
         types: [python]
         pass_filenames: false
       - id: zizmor
         name: zizmor
-        entry: uv run --locked --only-group dev --python 3.13 zizmor --offline .github
+        entry: uv run --locked --only-group dev --isolated --python 3.13 zizmor --offline .github
         language: system
         files: ^\.github/
         pass_filenames: false

@@ -28,6 +28,10 @@ docker build --build-arg "AGY_MIN_VERSION=${minimum}" --build-arg "UID=$(id -u)"
 # Each rebuild leaves the previous image untagged. The label limits the prune
 # to this project's images. Images built before the project was renamed carry
 # the agy-cc.image label, so the first build after the rename removes those too.
-docker image prune --force --filter label=contained-antigravity.image >/dev/null
-docker image prune --force --filter label=agy-cc.image >/dev/null
+# A prune can fail when another runs at the same time (such as the test
+# suite's), which must not turn a successful build into a failure.
+for label in contained-antigravity.image=sandbox agy-cc.image=sandbox; do
+    docker image prune --force --filter "label=${label}" >/dev/null ||
+        echo "Could not remove old ${label} images; run: docker image prune --filter label=${label}" >&2
+done
 echo "Built ${image} for user $(id -u):$(id -g)."
