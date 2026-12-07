@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -189,6 +190,21 @@ def build_command(
 def user_message(text: str) -> str:
     """One stream-json input line carrying a user turn."""
     return json.dumps({"event": "user", "message": {"role": "user", "content": text}}) + "\n"
+
+
+HOOK_FAIL_CLOSED_JSON = '{"decision":"deny","reason":"agy plugin hook failed to run"}'
+
+
+def hook_shell_command(python: str, hook_script: Path, *args: Path) -> str:
+    """Shell command for hooks.json: isolated Python (-I -B) with a fail-closed fallback.
+
+    Since agy 1.5.25, PreToolUse hooks fail open on non-zero exits or launch
+    errors. The `|| printf ...` fallback ensures a missing interpreter, missing
+    script or pre-main crash still exits 0 with an explicit deny decision.
+    """
+    words = [python, "-I", "-B", str(hook_script), *map(str, args)]
+    command = " ".join(shlex.quote(word) for word in words)
+    return f"{command} || printf '%s\\n' {shlex.quote(HOOK_FAIL_CLOSED_JSON)}"
 
 
 def read_settings(directory: Path | None = None) -> dict[str, Any]:

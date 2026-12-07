@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import agy_companion
 import pytest
+from agylib import agybin
 from agylib.policy import decide
 from conftest import COMPANION
 
@@ -84,8 +88,12 @@ def test_the_hook_logs_where_it_is_told_and_denies_on_a_missing_policy(tmp_path)
 
     def run(*argv: Path) -> dict:
         proc = subprocess.run(
-            [sys.executable, str(HOOK), *map(str, argv)], input=json.dumps(SEARCH), capture_output=True, text=True
+            [sys.executable, "-I", str(HOOK), *map(str, argv)],
+            input=json.dumps(SEARCH),
+            capture_output=True,
+            text=True,
         )
+        assert proc.returncode == 0
         return json.loads(proc.stdout)
 
     assert run(job_dir, log_dir)["decision"] == "allow"
@@ -93,6 +101,139 @@ def test_the_hook_logs_where_it_is_told_and_denies_on_a_missing_policy(tmp_path)
     assert not (job_dir / "hook.ndjson").exists()
     (job_dir / "policy.json").unlink()
     assert run(job_dir, log_dir)["decision"] == "deny"
+
+
+def test_the_hook_exits_zero_with_deny_on_import_and_input_errors(tmp_path):
+    """agy 1.5.25+ fails open on non-zero hook exits, so import and input failures must deny with exit 0."""
+    isolated = tmp_path / "isolated"
+    isolated.mkdir()
+    copied_hook = isolated / "agy_hook.py"
+    shutil.copy2(HOOK, copied_hook)
+    # Deterministic ImportError even if an agylib package exists in interpreter site-packages.
+    (isolated / "agylib.py").write_text("raise ImportError('broken agylib')\n", encoding="utf-8")
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    (job_dir / "policy.json").write_text(json.dumps({"isolation": "container", "web": True}))
+
+    missing_import = subprocess.run(
+        [sys.executable, "-I", "-B", str(copied_hook), str(job_dir)],
+        input=json.dumps(SEARCH),
+        capture_output=True,
+        text=True,
+    )
+    assert missing_import.returncode == 0
+    decision = json.loads(missing_import.stdout)
+    assert decision["decision"] == "deny"
+    assert "hook error" in decision["reason"]
+
+    # Malformed stdin JavaScript Object Notation (JSON) also denies with exit 0.
+    bad_stdin = subprocess.run(
+        [sys.executable, "-I", "-B", str(HOOK), str(job_dir)],
+        input="{not json",
+        capture_output=True,
+        text=True,
+    )
+    assert bad_stdin.returncode == 0
+    assert json.loads(bad_stdin.stdout)["decision"] == "deny"
+
+    # String-valued booleans in policy.json must not be treated as truthy allow flags.
+    (job_dir / "policy.json").write_text(
+        json.dumps({"isolation": "host", "worktree": str(tmp_path), "web": "false", "writable": "false"})
+    )
+    str_web = subprocess.run(
+        [sys.executable, "-I", "-B", str(HOOK), str(job_dir)],
+        input=json.dumps(SEARCH),
+        capture_output=True,
+        text=True,
+    )
+    assert str_web.returncode == 0
+    assert json.loads(str_web.stdout)["decision"] == "deny"
+    str_write = subprocess.run(
+        [sys.executable, "-I", "-B", str(HOOK), str(job_dir)],
+        input=json.dumps(call("write_file", Path=str(tmp_path / "a.py"))),
+        capture_output=True,
+        text=True,
+    )
+    assert str_write.returncode == 0
+    assert json.loads(str_write.stdout)["decision"] == "deny"
+
+
+def test_host_hook_command_runs_isolated_against_pythonpath(tmp_path):
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    (job_dir / "policy.json").write_text(json.dumps({"isolation": "host", "worktree": str(tmp_path), "web": False}))
+    poison = tmp_path / "poison"
+    poison.mkdir()
+    marker = tmp_path / "sitecustomize-ran"
+    (poison / "sitecustomize.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('ran', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ, PYTHONPATH=str(poison))
+
+    # Control run without -I proves PYTHONPATH sitecustomize.py runs normally.
+    control = subprocess.run(
+        [sys.executable, "-c", "pass"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert control.returncode == 0
+    assert marker.exists()
+    marker.unlink()
+
+    command = agy_companion.hook_command(job_dir)
+    assert " -I -B " in command
+    proc = subprocess.run(command, shell=True, input=json.dumps(SEARCH), capture_output=True, text=True, env=env)
+    assert proc.returncode == 0
+    assert not marker.exists()
+    decision = json.loads(proc.stdout)
+    assert decision["decision"] == "deny"
+    assert "--web" in decision["reason"]
+
+
+def test_hook_shell_command_fails_closed_on_missing_binary_or_script(tmp_path):
+    job_dir = tmp_path / "job"
+    job_dir.mkdir()
+    for command in (
+        agybin.hook_shell_command(str(tmp_path / "no-such-python"), HOOK, job_dir),
+        agybin.hook_shell_command(sys.executable, tmp_path / "no-such-hook.py", job_dir),
+    ):
+        proc = subprocess.run(command, shell=True, input=json.dumps(SEARCH), capture_output=True, text=True)
+        assert proc.returncode == 0
+        decision = json.loads(proc.stdout)
+        assert decision["decision"] == "deny"
+        assert "failed to run" in decision["reason"]
+
+
+def test_hook_timeout_error_is_not_swallowed_by_policy_oserror_handlers(tmp_path, monkeypatch, capsys):
+    import agy_hook
+    from agylib import policy as policy_mod
+
+    assert not issubclass(agy_hook._HookTimeoutError, OSError)
+
+    job_dir = tmp_path / "job"
+    worktree = tmp_path / "wt"
+    job_dir.mkdir()
+    worktree.mkdir()
+    (job_dir / "policy.json").write_text(json.dumps({"isolation": "host", "worktree": str(worktree), "writable": True}))
+
+    def stalled_samefile(_a: str, _b: str) -> bool:
+        agy_hook._on_timeout(0, None)
+        return False  # pragma: no cover
+
+    monkeypatch.setattr(policy_mod.os.path, "samefile", stalled_samefile)
+    monkeypatch.setattr(agy_hook.sys, "argv", ["agy_hook.py", str(job_dir)])
+    monkeypatch.setattr(
+        agy_hook.sys,
+        "stdin",
+        type("Stdin", (), {"read": lambda _self: json.dumps(call("write_file", Path=str(worktree / "a.py")))})(),
+    )
+
+    assert agy_hook.main() == 0
+    decision = json.loads(capsys.readouterr().out)
+    assert decision["decision"] == "deny"
+    assert "hook exceeded" in decision["reason"]
 
 
 def test_a_host_review_without_web_refuses_searches_and_says_so(companion):
@@ -167,7 +308,9 @@ def test_a_container_job_runs_the_policy_hook_from_its_home(contained):
     assert policy == dict(policy, isolation="container", web=False)
     hooks = json.loads((job_dir / "container-hooks.json").read_text())
     (command,) = [h["command"] for m in hooks["agy-plugin-policy"]["PreToolUse"] for h in m["hooks"]]
-    assert command.startswith("python3 -I ") and command.endswith(f"{job_dir} {job_dir / 'container'}")
+    assert command.startswith("python3 -I -B ")
+    assert f"{job_dir} {job_dir / 'container'}" in command
+    assert "|| printf " in command
     home_hooks = job_dir / "container" / "home" / ".gemini" / "antigravity-cli" / "hooks.json"
     assert home_hooks.read_bytes() == (job_dir / "container-hooks.json").read_bytes()
     # The hook logged inside the one directory the container may write.

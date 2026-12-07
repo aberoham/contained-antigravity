@@ -390,7 +390,7 @@ def choose_isolation(args: argparse.Namespace) -> str:
 
 
 def hook_command(job_dir: Path) -> str:
-    return " ".join(shlex.quote(p) for p in (sys.executable, str(SCRIPTS / "agy_hook.py"), str(job_dir)))
+    return agybin.hook_shell_command(sys.executable, SCRIPTS / "agy_hook.py", job_dir)
 
 
 def policy_for(record: dict[str, Any]) -> dict[str, Any]:
