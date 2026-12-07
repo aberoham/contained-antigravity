@@ -288,6 +288,25 @@ def test_seeding_replaces_a_fifo_or_hard_link_a_round_left(contained, repo, tmp_
         assert "agy-plugin-policy" in hooks.read_text()
 
 
+@pytest.mark.parametrize("plant", ["symlinked config directory", "directory at hooks.json"])
+def test_seeding_refuses_what_a_round_planted_at_the_new_hook_path(contained, repo, tmp_path, plant):
+    contained.run("task", "fix the bug", scenario="container")
+    job = contained.job()
+    config = Path(job["worktree"]).parent.parent / "jobs" / job["id"] / "container" / "home" / ".gemini" / "config"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if plant == "symlinked config directory":
+        shutil.rmtree(config)
+        os.symlink(outside, config)
+    else:
+        (config / "hooks.json").unlink()
+        (config / "hooks.json").mkdir()
+    contained.run("task", "--resume-last", "carry on", scenario="container", check=False)
+    # Seeding fails, so no container starts without the hook, and nothing is written outside the home.
+    assert contained.job()["status"] == "failed"
+    assert list(outside.iterdir()) == []
+
+
 def test_a_new_job_never_sees_another_jobs_home(contained, repo):
     contained.run("task", "fix the bug", scenario="container")
     first = contained.job()

@@ -364,8 +364,8 @@ def _write_private(dir_fd: int, name: str, data: bytes) -> None:
         pass
     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     with os.fdopen(fd, "wb") as handle:
+        os.fchmod(handle.fileno(), 0o600)  # the umask may have narrowed it; never widened
         handle.write(data)
-    os.chmod(name, 0o600, dir_fd=dir_fd, follow_symlinks=False)
 
 
 def export_home(job_dir: Path) -> Path:
