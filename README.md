@@ -276,7 +276,7 @@ uv run --locked --only-group dev --python 3.13 ty check plugins tests
 uv run --locked --only-group dev pytest -q
 ```
 
-Add `--python 3.9` to the last line to test on the oldest supported Python.
+To test on the oldest supported Python, add `--isolated --python 3.9` after `--only-group dev` in the last line; `--isolated` leaves the project's Python 3.13 `.venv` alone.
 [`AGENTS.md`](AGENTS.md) has the contributor rules for people and agents,
 including which tests to scope during edits and which must run before a
 pull request.

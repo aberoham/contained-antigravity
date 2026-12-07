@@ -31,7 +31,7 @@ uv run --locked --only-group dev --python 3.13 ty check plugins tests
 uv run --locked --only-group dev pytest -q
 ```
 
-Add `--python 3.9` to the `pytest` line to test on the oldest supported Python; the dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10.
+To test on the oldest supported Python, run `uv run --locked --only-group dev --isolated --python 3.9 pytest -q`. The dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10, and `--isolated` keeps the run out of the project's `.venv`, which other commands and prek use with Python 3.13 (`.python-version`). Swapping that environment's Python while a suite runs from it breaks the run.
 
 - **Scope iterative test runs.** Unscoped `pytest` exercises real stall, session-expiry and process-termination timers, macOS `sandbox-exec`, and a Docker image build in `tests/test_real_container.py`. During iterative edits and review passes, run targeted files or `-k` filters:
   - Structure and shell-quoting checks: `uv run --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`
