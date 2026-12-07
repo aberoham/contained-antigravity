@@ -103,6 +103,7 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
   it was before PR #46 behaved the same, so the gap predates that change.
   With the same file also mounted at `config/hooks.json`, agy logged `from 2
   hooks.json file(s)` and the hook denied the search with the web-off reason.
+  The hook ran once for the call: `hook.ndjson` had one line, not two.
 - **agy 1.5.25 fails open on a broken hook, and runs hook commands through a
   shell** (observed 7 December 2026, host workspace `.agents/hooks.json`).
   Each of these handlers let a file read through, and agy printed the file:

@@ -273,8 +273,8 @@ def test_seeding_replaces_a_fifo_or_hard_link_a_round_left(contained, repo, tmp_
     gemini = Path(job["worktree"]).parent.parent / "jobs" / job["id"] / "container" / "home" / ".gemini"
     outside = tmp_path / "precious"
     outside.write_text("precious\n")
-    # What a round could leave in the agent-writable home: a FIFO, which would
-    # block the next seeding, and a hard link to a file outside the home.
+    # What a round could leave in the agent-writable home: a named pipe, which
+    # would block the next seeding, and a hard link to a file outside the home.
     for name in ("config", "antigravity-cli"):
         (gemini / name / "hooks.json").unlink()
     os.mkfifo(gemini / "config" / "hooks.json")
@@ -301,9 +301,11 @@ def test_seeding_refuses_what_a_round_planted_at_the_new_hook_path(contained, re
     else:
         (config / "hooks.json").unlink()
         (config / "hooks.json").mkdir()
-    contained.run("task", "--resume-last", "carry on", scenario="container", check=False)
+    proc = contained.run("task", "--resume-last", "carry on", scenario="container", check=False)
     # Seeding fails, so no container starts without the hook, and nothing is written outside the home.
     assert contained.job()["status"] == "failed"
+    message = (contained.job().get("error") or "") + proc.stdout
+    assert "not a plain directory" in message or "not a plain file" in message
     assert list(outside.iterdir()) == []
 
 

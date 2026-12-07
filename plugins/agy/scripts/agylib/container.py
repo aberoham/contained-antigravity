@@ -354,14 +354,16 @@ def _descend(parent_fd: int, name: str) -> int:
 def _write_private(dir_fd: int, name: str, data: bytes) -> None:
     """Replace a file under dir_fd with a new one of mode 0600, never writing through what a round left.
 
-    Whatever is at `name` is removed first: a link, a FIFO (opening it would
-    block) or a hard link to a file elsewhere (truncating it would change
-    that file). A directory there cannot be unlinked, so seeding fails.
+    Whatever is at `name` is removed first: a link, a named pipe (opening it
+    would block) or a hard link to a file elsewhere (truncating it would
+    change that file). A directory there cannot be unlinked, so seeding fails.
     """
     try:
         os.unlink(name, dir_fd=dir_fd)
     except FileNotFoundError:
         pass
+    except (IsADirectoryError, PermissionError) as exc:
+        raise RuntimeError(f"the job's home file {name!r} is not a plain file: {exc.strerror}") from exc
     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     with os.fdopen(fd, "wb") as handle:
         os.fchmod(handle.fileno(), 0o600)  # the umask may have narrowed it; never widened
