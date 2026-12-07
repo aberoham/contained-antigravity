@@ -128,13 +128,15 @@ def test_review_runs_in_a_container_with_only_the_job_paths_mounted(contained, r
     # Exactly these, and nothing else: the job record, the result and the
     # sign-in home stay outside.
     job_dir = job_mount.parent
-    home_hooks = job_mount / "home" / ".gemini" / "antigravity-cli" / "hooks.json"
+    gemini = job_mount / "home" / ".gemini"
     assert volumes == [
         f"{worktree}:{worktree}:ro",  # a review never edits the copy
         f"{job_mount}:{job_mount}",
         f"{job['plugin_root']}:{job['plugin_root']}:ro",
         f"{job_dir / 'policy.json'}:{job_dir / 'policy.json'}:ro",  # agy cannot change its policy
-        f"{job_dir / 'container-hooks.json'}:{home_hooks}:ro",  # nor remove the hook
+        # nor remove the hook, at either place agy reads it
+        f"{job_dir / 'container-hooks.json'}:{gemini / 'antigravity-cli' / 'hooks.json'}:ro",
+        f"{job_dir / 'container-hooks.json'}:{gemini / 'config' / 'hooks.json'}:ro",
     ]
     assert not any(str(repo) in v or str(signin) in v for v in volumes)
     log_file = Path(run[run.index("--log-file") + 1])
@@ -263,6 +265,48 @@ def test_seeding_never_writes_through_a_link_a_round_planted(contained, repo, tm
     assert "not a plain directory" in (contained.job().get("error") or "") + proc.stdout
     assert (outside / "settings.json").read_text() == "precious\n"
     assert not (outside / "antigravity-oauth-token").exists()
+
+
+def test_seeding_replaces_a_fifo_or_hard_link_a_round_left(contained, repo, tmp_path):
+    contained.run("task", "fix the bug", scenario="container")
+    job = contained.job()
+    gemini = Path(job["worktree"]).parent.parent / "jobs" / job["id"] / "container" / "home" / ".gemini"
+    outside = tmp_path / "precious"
+    outside.write_text("precious\n")
+    # What a round could leave in the agent-writable home: a named pipe, which
+    # would block the next seeding, and a hard link to a file outside the home.
+    for name in ("config", "antigravity-cli"):
+        (gemini / name / "hooks.json").unlink()
+    os.mkfifo(gemini / "config" / "hooks.json")
+    os.link(outside, gemini / "antigravity-cli" / "hooks.json")
+    contained.run("task", "--resume-last", "carry on", scenario="container")
+    assert contained.job()["status"] != "failed"
+    assert outside.read_text() == "precious\n"
+    for name in ("config", "antigravity-cli"):
+        hooks = gemini / name / "hooks.json"
+        assert hooks.is_file() and hooks.stat().st_nlink == 1
+        assert "agy-plugin-policy" in hooks.read_text()
+
+
+@pytest.mark.parametrize("plant", ["symlinked config directory", "directory at hooks.json"])
+def test_seeding_refuses_what_a_round_planted_at_the_new_hook_path(contained, repo, tmp_path, plant):
+    contained.run("task", "fix the bug", scenario="container")
+    job = contained.job()
+    config = Path(job["worktree"]).parent.parent / "jobs" / job["id"] / "container" / "home" / ".gemini" / "config"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if plant == "symlinked config directory":
+        shutil.rmtree(config)
+        os.symlink(outside, config)
+    else:
+        (config / "hooks.json").unlink()
+        (config / "hooks.json").mkdir()
+    proc = contained.run("task", "--resume-last", "carry on", scenario="container", check=False)
+    # Seeding fails, so no container starts without the hook, and nothing is written outside the home.
+    assert contained.job()["status"] == "failed"
+    message = (contained.job().get("error") or "") + proc.stdout
+    assert "not a plain directory" in message or "not a plain file" in message
+    assert list(outside.iterdir()) == []
 
 
 def test_a_new_job_never_sees_another_jobs_home(contained, repo):

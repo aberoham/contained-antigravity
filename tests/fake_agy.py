@@ -44,9 +44,10 @@ def check_print_flag(argv: list[str]) -> None:
 
 
 def run_hook(cwd: Path, conversation: str, brain: Path, name: str, args: dict) -> dict:
-    # Like agy, run the workspace's hooks and those in the home's hooks.json.
+    # Like agy 1.5.24, run the workspace's hooks and those in ~/.gemini/config/hooks.json.
+    # It does not run a hook that is only in ~/.gemini/antigravity-cli/hooks.json.
     configs = []
-    for hooks_file in (cwd / ".agents" / "hooks.json", Path.home() / ".gemini" / "antigravity-cli" / "hooks.json"):
+    for hooks_file in (cwd / ".agents" / "hooks.json", Path.home() / ".gemini" / "config" / "hooks.json"):
         if hooks_file.exists():
             configs += json.loads(hooks_file.read_text()).values()
     payload = {

@@ -150,9 +150,11 @@ it at all.
   browser, Model Context Protocol (MCP) and subagent tools, and allows web
   search only in a job started with `--web` (see "Web search" below). agy
   honours the hook under `--dangerously-skip-permissions`, and the hook and
-  its policy are read-only mounts, so agy cannot change or remove them. This
-  controls agy's tools, not the network: the image has `curl`, and agy may
-  run any command, so a container job can still reach any site.
+  its policy are read-only mounts, so agy cannot edit them. This controls
+  agy's built-in tools, not what a shell command can do: agy may run any
+  command, so a container job can still reach any site with `curl`, move the
+  directories in its home that hold the hook, or start a second agy without
+  the hook.
 - agy's own terminal sandbox is off inside the container (Docker blocks the
   user namespaces it needs); the container is the boundary.
 - Jobs run as your user id, and `/agy:setup` refuses an image built for a

@@ -311,8 +311,9 @@ def test_a_container_job_runs_the_policy_hook_from_its_home(contained):
     assert command.startswith("python3 -I -B ")
     assert f"{job_dir} {job_dir / 'container'}" in command
     assert "|| printf " in command
-    home_hooks = job_dir / "container" / "home" / ".gemini" / "antigravity-cli" / "hooks.json"
-    assert home_hooks.read_bytes() == (job_dir / "container-hooks.json").read_bytes()
+    for directory in ("antigravity-cli", "config"):
+        home_hooks = job_dir / "container" / "home" / ".gemini" / directory / "hooks.json"
+        assert home_hooks.read_bytes() == (job_dir / "container-hooks.json").read_bytes()
     # The hook logged inside the one directory the container may write.
     logged = [json.loads(line) for line in (job_dir / "container" / "hook.ndjson").read_text().splitlines()]
     assert [entry["tool"] for entry in logged] == ["search_web", "search_web", "open_browser_url"]

@@ -36,7 +36,6 @@ import pwd
 import re
 import secrets
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -91,6 +90,12 @@ KEYCHAIN_ACCOUNT = "antigravity"
 KEYRING_PREFIX = "go-keyring-base64:"
 DEFAULT_SETTINGS = {"enableTerminalSandbox": False}
 HOOKS_FILE = "hooks.json"  # agy reads PreToolUse hooks from this file in its home
+# The directories under ~/.gemini where agy looks for HOOKS_FILE. In an image
+# built with agy 1.5.24, agy ran the hook from config/ and, when only
+# antigravity-cli/ had the file, logged that it loaded the hook but never ran
+# it (observed 7 December 2026; see NOTES.md). The
+# container mounts the trusted copy at both, so either layout gets the hook.
+HOOK_DIRS = ("antigravity-cli", "config")
 JOB_HOOKS = "container-hooks.json"  # the trusted copy, in the job directory, mounted over the home's
 POLICY_FILE = "policy.json"
 
@@ -293,8 +298,8 @@ def seed_home(job_dir: Path, hooks: bytes | None = None) -> Path:
     independently stay valid until the pool session ends.
 
     With hooks, the job directory gets the trusted copy that the container
-    mounts read-only over the home's hooks.json, and the home gets the same
-    bytes as the mount point.
+    mounts read-only over each of the home's hooks.json files (HOOK_DIRS),
+    and the home gets the same bytes at each mount point.
     """
     if hooks is not None:
         (job_dir / JOB_HOOKS).write_bytes(hooks)
@@ -316,6 +321,15 @@ def seed_home(job_dir: Path, hooks: bytes | None = None) -> Path:
             _write_private(fd, HOOKS_FILE, hooks)
     finally:
         os.close(fd)
+    if hooks is not None:
+        for directory in HOOK_DIRS[1:]:
+            fd = os.open(str(job_dir), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                for name in (JOB_MOUNT, "home", ".gemini", directory):
+                    fd = _descend(fd, name)
+                _write_private(fd, HOOKS_FILE, hooks)
+            finally:
+                os.close(fd)
     return job_home(job_dir)
 
 
@@ -338,16 +352,22 @@ def _descend(parent_fd: int, name: str) -> int:
 
 
 def _write_private(dir_fd: int, name: str, data: bytes) -> None:
-    """Create or replace a file under dir_fd with mode 0600 from the start, never through a link."""
+    """Replace a file under dir_fd with a new one of mode 0600, never writing through what a round left.
+
+    Whatever is at `name` is removed first: a link, a named pipe (opening it
+    would block) or a hard link to a file elsewhere (truncating it would
+    change that file). A directory there cannot be unlinked, so seeding fails.
+    """
     try:
-        if stat.S_ISLNK(os.lstat(name, dir_fd=dir_fd).st_mode):
-            os.unlink(name, dir_fd=dir_fd)
+        os.unlink(name, dir_fd=dir_fd)
     except FileNotFoundError:
         pass
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    except (IsADirectoryError, PermissionError) as exc:
+        raise RuntimeError(f"the job's home file {name!r} is not a plain file: {exc.strerror}") from exc
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     with os.fdopen(fd, "wb") as handle:
+        os.fchmod(handle.fileno(), 0o600)  # the umask may have narrowed it; never widened
         handle.write(data)
-    os.chmod(name, 0o600, dir_fd=dir_fd, follow_symlinks=False)
 
 
 def export_home(job_dir: Path) -> Path:
@@ -592,7 +612,7 @@ class Mounts:
         for path in (policy, hooks):
             if not path.is_file():
                 raise RuntimeError(f"the job's {path.name} has not been written")
-        home_hooks = self.home / ".gemini" / "antigravity-cli" / HOOKS_FILE
+        home_hooks = [self.home / ".gemini" / directory / HOOKS_FILE for directory in HOOK_DIRS]
         command = [
             str(binary),
             "run",
@@ -608,7 +628,7 @@ class Mounts:
             f"--volume={self.plugin_root}:{self.plugin_root}:ro",
             # Read-only, so agy cannot change its own policy or remove the hook.
             f"--volume={policy}:{policy}:ro",
-            f"--volume={hooks}:{home_hooks}:ro",
+            *(f"--volume={hooks}:{target}:ro" for target in home_hooks),
         ]
         for directory in self.read_dirs:
             command.append(f"--volume={directory}:{directory}:ro")
