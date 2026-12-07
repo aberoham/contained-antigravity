@@ -472,7 +472,7 @@ def decide(payload: dict[str, Any], policy: dict[str, Any]) -> Decision:
     call = payload.get("toolCall") or {}
     name = str(call.get("name", ""))
     if name == WEB_SEARCH_TOOL:
-        if policy.get("web"):
+        if policy.get("web") is True:
             return Decision("allow", "web search is on for this job")
         return Decision("deny", WEB_OFF_REASON)
     if policy.get("isolation") == "container":
@@ -488,7 +488,7 @@ def _decide_in_container(name: str) -> Decision:
 
 def _decide_on_host(name: str, args: dict[str, Any], payload: dict[str, Any], policy: dict[str, Any]) -> Decision:
     worktree = str(policy.get("worktree", ""))
-    writable = bool(policy.get("writable"))
+    writable = policy.get("writable") is True
     brain = payload.get("artifactDirectoryPath")
     read_roots = [r for r in [worktree, brain if isinstance(brain, str) else "", *policy.get("read_dirs", [])] if r]
 

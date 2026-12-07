@@ -35,7 +35,6 @@ import os
 import pwd
 import re
 import secrets
-import shlex
 import shutil
 import stat
 import subprocess
@@ -272,8 +271,7 @@ def hook_settings(plugin_root: Path, job_dir: Path) -> bytes:
     The hook reads the job's policy file, which is mounted read-only at its
     host path, and logs into the job's mounted subdirectory.
     """
-    words = ["python3", "-I", str(plugin_root / "scripts" / "agy_hook.py"), str(job_dir), str(job_mount(job_dir))]
-    command = " ".join(shlex.quote(word) for word in words)
+    command = agybin.hook_shell_command("python3", plugin_root / "scripts" / "agy_hook.py", job_dir, job_mount(job_dir))
     hooks = {
         "agy-plugin-policy": {
             "PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": command, "timeout": 30}]}]

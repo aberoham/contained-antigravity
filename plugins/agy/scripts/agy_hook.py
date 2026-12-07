@@ -9,20 +9,26 @@ container job mounts it, read-only, as the hooks.json in the job's home.
 Reads agy's hook payload on stdin, decides it with <job-dir>/policy.json and
 prints the decision. Each decision is logged in <log-dir>, which defaults to
 <job-dir>; a container job passes the one job subdirectory it may write,
-because it sees only policy.json from the job directory. Any error denies
-the call, so a broken hook cannot widen what agy may do.
+because it sees only policy.json from the job directory.
+
+Since agy 1.5.25, user and workspace PreToolUse hooks fail open on execution
+errors (non-zero exit, invalid JavaScript Object Notation (JSON), missing
+binary or timeout). Importing agylib.policy inside main()'s try block and
+enforcing an inner timeout shorter than agy's 30-second limit ensure that
+policy-import, runtime and stall errors still exit 0 with an explicit
+{"decision": "deny"} payload; the shell wrapper in agybin.hook_shell_command
+handles launch errors and pre-main crashes.
 """
 
 from __future__ import annotations
 
 import json
+import signal
 import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from agylib.policy import decide  # noqa: E402
+HOOK_TIMEOUT_SECONDS = 20  # shorter than agy's 30 s hook timeout so a stall still prints deny
 
 
 def append_line(path: Path, record: dict) -> None:
@@ -30,8 +36,25 @@ def append_line(path: Path, record: dict) -> None:
         handle.write(json.dumps(record) + "\n")
 
 
+class _HookTimeoutError(Exception):
+    """Dedicated timeout error not derived from OSError so policy.py's except OSError cannot catch it."""
+
+
+def _on_timeout(_signum: int, _frame: object) -> None:
+    raise _HookTimeoutError(f"hook exceeded {HOOK_TIMEOUT_SECONDS} s")
+
+
 def main() -> int:
+    has_alarm = hasattr(signal, "SIGALRM")
     try:
+        if has_alarm:
+            signal.signal(signal.SIGALRM, _on_timeout)
+            signal.alarm(HOOK_TIMEOUT_SECONDS)
+        scripts_dir = str(Path(__file__).resolve().parent)
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from agylib.policy import decide
+
         job_dir = Path(sys.argv[1])
         log_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else job_dir
         payload = json.load(sys.stdin)
@@ -60,6 +83,9 @@ def main() -> int:
         print(json.dumps({"decision": result.decision, "reason": result.reason}))
     except Exception as exc:  # noqa: BLE001 - fail closed on anything
         print(json.dumps({"decision": "deny", "reason": f"agy plugin hook error: {exc}"}))
+    finally:
+        if has_alarm:
+            signal.alarm(0)
     return 0
 
 
