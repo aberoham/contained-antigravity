@@ -21,7 +21,7 @@ from agylib.state import ACTIVE_STATUSES
 from conftest import COMPANION, git
 
 TESTS = Path(__file__).resolve().parent
-IMAGE = "agy-cc-test-fake-agy"
+IMAGE = "contained-antigravity-test-fake-agy"
 
 
 def _docker_reachable() -> bool:
@@ -44,17 +44,27 @@ def image() -> str:
     )
     # A changed fake_agy.py rebuilds the image and leaves the old one untagged.
     subprocess.run(
-        ["docker", "image", "prune", "--force", "--filter", "label=agy-cc.image=test"],
+        ["docker", "image", "prune", "--force", "--filter", "label=contained-antigravity.image=test"],
         check=True,
         capture_output=True,
         timeout=120,
     )
+    # Test images from before the project was renamed, found by their label so
+    # no other image is touched; absent on most machines.
+    legacy = subprocess.run(
+        ["docker", "image", "ls", "--quiet", "--filter", "label=agy-cc.image=test"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    ).stdout.split()
+    if legacy:
+        subprocess.run(["docker", "image", "rm", "--force", *set(legacy)], capture_output=True, timeout=120)
     return IMAGE
 
 
 @pytest.fixture
 def scratch():
-    root = Path.home() / ".cache" / "agy-cc-tests" / uuid.uuid4().hex
+    root = Path.home() / ".cache" / "contained-antigravity-tests" / uuid.uuid4().hex
     root.mkdir(parents=True)
     try:
         yield root

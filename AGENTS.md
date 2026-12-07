@@ -10,22 +10,46 @@ Repository guidance for coding and review agents working on `contained-antigravi
   - Quote any YAML Ain't Markup Language (YAML) frontmatter scalar containing `: ` across `agents/*.md`, `commands/*.md` and `skills/*/SKILL.md` (standard-library tests validate frontmatter without PyYAML).
   - Every `plugins/agy/skills/*/SKILL.md` requires a `description` frontmatter field and a `## Gotchas` heading.
 
-## Running checks without slowdowns or Docker lock collisions
+## Development setup and checks
 
-Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13` (note that `ci.yml` pins tool versions independently of `pyproject.toml`):
+Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the GitHub Actions, which the workflow pins to full commit hashes. Do not pin a tool version anywhere else.
+
+Set up once per clone:
 
 ```text
-uvx ruff@0.16.6 check plugins tests
-uvx ruff@0.16.6 format --check plugins tests
-uvx --python 3.13 --with pytest==9.1.1 ty@0.0.78 check plugins tests
-uv run --no-project --python 3.9 --with 'pytest>=8.4,<10' pytest -q
+uv run --only-group dev prek install
 ```
 
+prek then runs on each commit: ruff (fixing and formatting), ty, zizmor on `.github/`, standard file checks, and the plugin structure and shell-quoting tests. Run every hook with `uv run --only-group dev prek run --all-files`.
+
+Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md` and the root `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills`, both `LICENSE` files and `plugins/agy/NOTICE` are tested and still run CI. CI's commands are below; `MATRIX_PYTHON` is the cell's Python, `3.9` or `3.13`:
+
+```text
+uv run --locked --only-group dev ruff check plugins tests
+uv run --locked --only-group dev ruff format --check plugins tests
+uv run --locked --only-group dev --isolated --python 3.13 ty check plugins tests
+uv run --locked --only-group dev --python "$MATRIX_PYTHON" pytest -q
+```
+
+Locally, run the last line as `uv run --locked --only-group dev --python 3.13 pytest -q`, and on the oldest supported Python as `uv run --locked --only-group dev --isolated --python 3.9 pytest -q`. The dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10, and `--isolated` keeps the run out of the project's `.venv`, which other commands and prek use with Python 3.13 (`.python-version`). Swapping that environment's Python while a suite runs from it breaks the run.
+
 - **Scope iterative test runs.** Unscoped `pytest` exercises real stall, session-expiry and process-termination timers, macOS `sandbox-exec`, and a Docker image build in `tests/test_real_container.py`. During iterative edits and review passes, run targeted files or `-k` filters:
-  - Structure and shell-quoting checks: `pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`
-  - Companion and prompt checks: `pytest -q tests/test_companion.py tests/test_review_refs.py tests/test_failure.py`
-- **Never run `tests/test_real_container.py` in two processes at once.** Its module fixture runs `docker image prune --force --filter label=agy-cc.image=test`, and Docker fails concurrent prune calls with `a prune operation is already running`. Run the full suite (including `test_real_container.py`) once serially before opening or merging a pull request.
+  - Structure and shell-quoting checks: `uv run --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`
+  - Companion and prompt checks: `uv run --only-group dev pytest -q tests/test_companion.py tests/test_review_refs.py tests/test_failure.py`
+- **Never run `tests/test_real_container.py` in two processes at once.** Its module fixture runs `docker image prune --force --filter label=contained-antigravity.image=test`, and Docker fails concurrent prune calls with `a prune operation is already running`. Run the full suite (including `test_real_container.py`) once serially before opening or merging a pull request.
 - **Keep external review passes fast.** When running `codex exec -s read-only` (or another review agent) over a diff here, tell it in the prompt to run targeted test files rather than the unscoped suite, and do not run `test_real_container.py` on the host at the same time.
+
+## Versions and the changelog
+
+How each client picks up a change decides the rule:
+
+- Claude Code installs record the commit they came from and update from `main`, so they need no version number. Keep `version` out of the Claude manifests (see above).
+- Codex installs from GitHub check the marketplace for new commits when a session starts and reinstall the plugin when there are any, whatever its version.
+- Codex installs from a local marketplace, such as a development checkout added with `codex plugin marketplace add .`, refresh their copy only when the `version` in `plugins/agy/.codex-plugin/plugin.json` changes.
+
+So every pull request that changes shipped plugin files (anything under `plugins/agy/` except its `README.md`) bumps that version: the patch number for fixes, the minor number for new features or breaking changes while the version is below 1.0. It also adds its `CHANGELOG.md` entries under a new heading `## <version> (<merge date, YYYY-MM-DD>)`. The `version bump` CI job (`scripts/check-version-bump.sh`) fails a pull request that changes plugin files without both. A pull request that changes only tests, CI or documents adds no version. If two open pull requests bump to the same number, the second to merge rebases and takes the next one; the same job runs on each push to `main` and fails if a merge slipped through without a higher version.
+
+From 0.4.0 on, versions get no release tags or GitHub releases (0.3.0 was the last); the changelog and the manifest version are the record. Before a pull request that changes how the companion drives agy, run `scripts/live-smoke.sh --apply` on a machine where agy is signed in.
 
 ## Multi-round job invariants (`agy_companion.py`, `agylib/`)
 

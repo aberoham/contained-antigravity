@@ -10,7 +10,7 @@
 # label below marks them). /agy:setup checks the image's user against yours
 # before a job starts.
 FROM debian:bookworm-slim
-LABEL agy-cc.image=sandbox
+LABEL contained-antigravity.image=sandbox
 
 COPY certs/ /usr/local/share/ca-certificates/
 RUN apt-get update \

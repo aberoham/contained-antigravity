@@ -2,7 +2,7 @@
 # Build context: the tests directory. The label lets the test delete the
 # untagged images its own rebuilds leave behind.
 FROM debian:bookworm-slim
-LABEL agy-cc.image=test
+LABEL contained-antigravity.image=test
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git python3 \
     && apt-get clean \

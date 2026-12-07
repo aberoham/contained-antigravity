@@ -39,7 +39,7 @@ def _location(url: str) -> str | None:
     """The redirect target of one grounding link, or None when it does not redirect to a web page."""
     opener = urllib.request.build_opener(_NoRedirect)
     # resolve() passes only REDIRECT_LINK matches, which are https URLs on Google's host.
-    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "agy-cc"})  # noqa: S310
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "contained-antigravity"})  # noqa: S310
     try:
         with opener.open(request, timeout=TIMEOUT_SECONDS):
             return None

@@ -11,6 +11,27 @@ See [CHANGELOG.md](CHANGELOG.md) for notable changes and upgrade notes.
 - A working metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see the [Gemini Enterprise guide](plugins/agy/docs/gemini-enterprise.md)). Run `agy` in a terminal to sign in to your Google Cloud project, then verify with `agy models`.
 - **Docker or Colima** (optional) for container isolation. Build the image once from your checkout with `./containers/build.sh`. If your network intercepts TLS, put its root certificates in `containers/certs/` as PEM-format `.crt` files before building. If that directory has none, the script copies `.crt` files directly inside `~/.docker/certs.d`, but not from subfolders. To change them later, replace the files in `containers/certs/` and rebuild. Without a usable container runtime, jobs default to host isolation. Passing `--isolation container` requires Docker and fails if it is unavailable. On Linux hosts using a system keyring for `agy`, run `./containers/signin.sh` from the clone to create a container-only sign-in.
 
+## Setup prompt
+
+Paste this into Claude Code or Codex, and the agent installs the plugin for
+you:
+
+```text
+Set up https://github.com/aberoham/contained-antigravity for me.
+
+1. Run `"${AGY_BIN:-agy}" --version` and `"${AGY_BIN:-agy}" models`. If agy is missing, older than 1.5.10, or not signed in, stop and tell me what to install, or that I must run `"${AGY_BIN:-agy}"` in a terminal to sign in. Do not try to sign in for me.
+2. Install the plugin for the client you are running in, with its command-line commands:
+   - Claude Code: `claude plugin marketplace add aberoham/contained-antigravity`, then `claude plugin install agy@contained-antigravity`.
+   - Codex: `codex plugin marketplace add aberoham/contained-antigravity`, then `codex plugin add agy@contained-antigravity`.
+   If the marketplace is already added, update it instead of adding it again.
+3. Clone the repository into a new directory under my home directory. If `docker info` succeeds, run `./containers/build.sh` from that clone to build the container image. If my network intercepts TLS and the build fails on certificates, read the README's Prerequisites and tell me which root certificates to put in `containers/certs/`. If Docker is not running, tell me that jobs will use host isolation.
+4. In Codex, run `python3 plugins/agy/scripts/agy_codex.py setup` from the clone and show me its output.
+5. Tell me to restart Claude Code and run `/agy:setup`, or to open a new Codex thread, so the plugin loads. Then suggest a first review to try.
+6. If `gh auth status` shows I am signed in to GitHub, ask me whether you should star aberoham/contained-antigravity. Star it with `gh api -X PUT user/starred/aberoham/contained-antigravity` only if I say yes.
+```
+
+To install by hand instead, follow the steps below.
+
 ## Installation
 
 ### Claude Code
@@ -237,16 +258,34 @@ redirects the old names.
 
 Try a local checkout with `claude --plugin-dir plugins/agy`.
 
+Development tools come from the `dev` group in `pyproject.toml`, locked in
+`uv.lock`, so CI, prek and your machine run the same versions. Set up prek
+once per clone, and it runs ruff, ty, zizmor and the fast structure tests on
+each commit:
+
+```
+uv run --only-group dev prek install
+```
+
 Checks, matching CI:
 
 ```
-uvx ruff@0.16.6 check plugins tests
-uvx ruff@0.16.6 format --check plugins tests
-uvx --python 3.13 --with pytest==9.1.1 ty@0.0.78 check plugins tests
-uv run --no-project --python 3.9 --with 'pytest>=8.4,<10' pytest -q
+uv run --locked --only-group dev ruff check plugins tests
+uv run --locked --only-group dev ruff format --check plugins tests
+uv run --locked --only-group dev --isolated --python 3.13 ty check plugins tests
+uv run --locked --only-group dev --python 3.13 pytest -q
 ```
 
-Before a release, run `scripts/live-smoke.sh --apply` on a machine where agy
+To test on the oldest supported Python, run
+`uv run --locked --only-group dev --isolated --python 3.9 pytest -q`;
+`--isolated` leaves the project's Python 3.13 `.venv` alone.
+
+[`AGENTS.md`](AGENTS.md) has the contributor rules for people and agents,
+including which tests to scope during edits and which must run before a
+pull request.
+
+Before a pull request that changes how the companion drives agy, run
+`scripts/live-smoke.sh --apply` on a machine where agy
 is signed in. It checks the companion's commands against the real agy.
 
 ## Licence
