@@ -178,7 +178,7 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
   Google's default High level.
 - **agy 1.5.26 restored the stream idle timeout to 5 minutes** (noted
   11 December 2026) to avoid retry loops behind 6-minute corporate proxies, so
-  `DEFAULT_STALL_SECONDS` returned to 330 s.
+  `DEFAULT_STALL_SECONDS` returned to 330 s and the plugin now needs 1.5.26.
 - In a Claude Code session that has another plugin's hooks active,
   `CLAUDE_PLUGIN_DATA` can be set in the Bash tool's environment to that
   plugin's data directory; the job state then lands there. Harmless, but

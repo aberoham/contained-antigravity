@@ -1,6 +1,6 @@
 {
   "name": "agy",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Ask Antigravity to review changes, plan work, draft prose and run isolated coding tasks.",
   "skills": "./codex-skills/",
   "hooks": "./hooks/codex.json",

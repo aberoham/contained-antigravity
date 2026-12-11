@@ -4,7 +4,7 @@ Run isolated read-only and adversarial code reviews with Google's Antigravity CL
 
 ## Prerequisites
 
-- **Python 3.9+**, **git**, and **agy 1.5.10+** on `PATH` or `AGY_BIN`
+- **Python 3.9+**, **git**, and **agy 1.5.26+** on `PATH` or `AGY_BIN`
 - A metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see [docs/gemini-enterprise.md](docs/gemini-enterprise.md)). Sign in with `agy` in a terminal and check `agy models`.
 - **Docker or Colima** (optional) for container isolation. Build once from a checkout with `./containers/build.sh`. Without Docker, jobs default to host mode and `--isolation container` fails. Linux keyring users run `./containers/signin.sh` for container sign-in.
 

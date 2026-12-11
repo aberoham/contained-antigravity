@@ -7,7 +7,7 @@ See [CHANGELOG.md](CHANGELOG.md) for notable changes and upgrade notes.
 ## Prerequisites
 
 - **Python 3.9+** and **git**
-- **agy 1.5.10+** on `PATH` or set via `AGY_BIN`
+- **agy 1.5.26+** on `PATH` or set via `AGY_BIN`
 - A working metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see the [Gemini Enterprise guide](plugins/agy/docs/gemini-enterprise.md)). Run `agy` in a terminal to sign in to your Google Cloud project, then verify with `agy models`.
 - **Docker or Colima** (optional) for container isolation. Build the image once from your checkout with `./containers/build.sh`. If your network intercepts TLS, put its root certificates in `containers/certs/` as PEM-format `.crt` files before building. If that directory has none, the script copies `.crt` files directly inside `~/.docker/certs.d`, but not from subfolders. To change them later, replace the files in `containers/certs/` and rebuild. Without a usable container runtime, jobs default to host isolation. Passing `--isolation container` requires Docker and fails if it is unavailable. On Linux hosts using a system keyring for `agy`, run `./containers/signin.sh` from the clone to create a container-only sign-in.
 
@@ -19,7 +19,7 @@ you:
 ```text
 Set up https://github.com/aberoham/contained-antigravity for me.
 
-1. Run `"${AGY_BIN:-agy}" --version` and `"${AGY_BIN:-agy}" models`. If agy is missing, older than 1.5.10, or not signed in, stop and tell me what to install, or that I must run `"${AGY_BIN:-agy}"` in a terminal to sign in. Do not try to sign in for me.
+1. Run `"${AGY_BIN:-agy}" --version` and `"${AGY_BIN:-agy}" models`. If agy is missing, older than 1.5.26, or not signed in, stop and tell me what to install, or that I must run `"${AGY_BIN:-agy}"` in a terminal to sign in. Do not try to sign in for me.
 2. Install the plugin for the client you are running in, with its command-line commands:
    - Claude Code: `claude plugin marketplace add aberoham/contained-antigravity`, then `claude plugin install agy@contained-antigravity`.
    - Codex: `codex plugin marketplace add aberoham/contained-antigravity`, then `codex plugin add agy@contained-antigravity`.
@@ -203,8 +203,9 @@ Argon scores below Neon and Hydrogen at their default levels; use
 
 **Long turns.** agy 1.5.10 raised its stream idle timeout from 5 to 10
 minutes, and agy 1.5.26 restored it to 5 minutes so turns do not stall behind
-6-minute corporate proxies. A turn that stays silent longer is cancelled and
-retried, and Carbon and Argon still stall at times (agy issue
+6-minute corporate proxies. The plugin's own stall timer matches the 5-minute
+limit, which is why it needs 1.5.26 or later. A turn that stays silent longer
+is cancelled and retried, and Carbon and Argon still stall at times (agy issue
 [1402](https://github.com/google-antigravity/antigravity-cli/issues/1402)).
 
 Sources:

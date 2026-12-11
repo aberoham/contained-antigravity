@@ -54,14 +54,14 @@ def test_setup_reports_the_container_state(companion, contained):
     assert report["isolation"] == "container" and report["container_unavailable"] is None
 
 
-@pytest.mark.parametrize("version", ["1.5.9", "unknown"])
+@pytest.mark.parametrize("version", ["1.5.25", "unknown"])
 def test_jobs_check_the_version_of_the_selected_runtime(contained, version):
     env = {"FAKE_IMAGE_VERSION": version}
     report = json.loads(contained.run("setup", "--json", **env).stdout)
     assert report["version_ok"] and report["isolation"] == "host"
-    assert "1.5.10" in report["container_unavailable"] and "build.sh" in report["container_unavailable"]
+    assert "1.5.26" in report["container_unavailable"] and "build.sh" in report["container_unavailable"]
     refused = contained.run("review", "--isolation", "container", check=False, **env)
-    assert refused.returncode == 17 and "1.5.10" in refused.stderr
+    assert refused.returncode == 17 and "1.5.26" in refused.stderr
     refused = contained.run("review", "--isolation", "host", check=False, FAKE_HOST_VERSION=version)
     assert refused.returncode == 13 and "agy update" in refused.stderr
     assert contained.jobs() == []
@@ -70,9 +70,9 @@ def test_jobs_check_the_version_of_the_selected_runtime(contained, version):
 def test_container_setup_accepts_supported_image_with_older_host(contained):
     settings = Path(contained.env["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
     settings.write_text('{"gcp": {"project": "p"}}')
-    report = json.loads(contained.run("setup", "--json", FAKE_HOST_VERSION="1.5.9").stdout)
+    report = json.loads(contained.run("setup", "--json", FAKE_HOST_VERSION="1.5.25").stdout)
     assert report["isolation"] == "container" and report["ready"]
-    assert not report["version_ok"] and report["image_agy_version"] == "1.5.15"
+    assert not report["version_ok"] and report["image_agy_version"] == "1.5.28"
 
 
 def test_container_resume_reports_unreachable_daemon_and_preserves_job(contained):
@@ -87,8 +87,8 @@ def test_container_resume_reports_unreachable_daemon_and_preserves_job(contained
 def test_resume_checks_runtime_before_changing_job_state(contained, isolation, key):
     contained.run("task", "--no-os-sandbox", "--isolation", isolation, "fix the bug", scenario="task")
     original = contained.job()
-    refused = contained.run("task", "--resume-last", "continue", check=False, **{key: "1.5.9"})
-    assert refused.returncode in (13, 17) and "1.5.9" in refused.stderr
+    refused = contained.run("task", "--resume-last", "continue", check=False, **{key: "1.5.25"})
+    assert refused.returncode in (13, 17) and "1.5.25" in refused.stderr
     assert contained.job() == original
 
 
