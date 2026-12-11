@@ -17,9 +17,10 @@ from pathlib import Path
 from typing import Any
 
 AGY_BIN_ENV = "AGY_BIN"
-# 1.5.10 waits 10 minutes, not 5, before it treats a silent model as stalled
-# and retries the turn, which gives High-level turns room to think.
-MIN_VERSION = (1, 5, 10)
+# 1.5.26 restored agy's stream idle timeout to 5 minutes (1.5.10 to 1.5.25 used
+# 10). The runner's silent-stream timer assumes 5, so older releases are refused
+# rather than having long silent turns stopped before agy itself gives up.
+MIN_VERSION = (1, 5, 26)
 MIN_VERSION_TEXT = ".".join(map(str, MIN_VERSION))
 # Only a container job gets this flag, and only container.wrap adds it:
 # build_command refuses it, so a host-mode command can never carry it.

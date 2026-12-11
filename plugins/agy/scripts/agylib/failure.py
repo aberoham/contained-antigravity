@@ -49,9 +49,10 @@ _PATTERNS = (
             SESSION_EXPIRED.lower(),
         ),
     ),
-    # Google's status for an exhausted quota, and its HTTP code; not yet
-    # seen from agy here.
-    ("quota", ("resource_exhausted", "code 429")),
+    # Google's statuses for an exhausted quota, and its HTTP code. agy 1.5.28's
+    # release notes say NON_RETRYABLE_QUOTA_EXCEEDED now fails at once; none of
+    # these has yet been seen from agy here.
+    ("quota", ("resource_exhausted", "non_retryable_quota_exceeded", "code 429")),
     ("model", ("is not recognized as a known model",)),
     (
         "container",

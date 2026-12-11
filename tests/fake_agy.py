@@ -133,7 +133,7 @@ def main() -> int:
     calls = os.environ.get("FAKE_AGY_CALLS")
     if argv == ["--version"]:
         key = "FAKE_IMAGE_VERSION" if os.environ.get("FAKE_AGY_IN_CONTAINER") else "FAKE_HOST_VERSION"
-        print(os.environ.get(key, "1.5.15"))
+        print(os.environ.get(key, "1.5.28"))
         return 0
     if argv == ["models"]:
         # agy prints an error and still exits 0 when it is not signed in.

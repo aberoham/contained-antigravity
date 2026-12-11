@@ -26,7 +26,7 @@ from . import agybin, citations, container, failure, gitctx, sandbox
 from .policy import WEB_SEARCH_TOOL, WRITE_TOOLS
 from .state import JobStore, now_iso, read_json, write_json
 
-DEFAULT_STALL_SECONDS = 630  # agy's own idle timeout is 10 minutes since 1.5.10
+DEFAULT_STALL_SECONDS = 330  # agy's own idle timeout returned to 5 minutes in 1.5.26
 # While a tool step is ACTIVE the stream is silent until the tool finishes
 # (a hook or a long command), so allow much longer before calling it a stall.
 DEFAULT_TOOL_STALL_SECONDS = 1800
