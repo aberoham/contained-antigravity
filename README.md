@@ -203,8 +203,8 @@ Argon scores below Neon and Hydrogen at their default levels; use
 
 **Long turns.** agy 1.5.10 raised its stream idle timeout from 5 to 10
 minutes, and agy 1.5.26 restored it to 5 minutes so turns do not stall behind
-6-minute corporate proxies. The plugin's own stall timer matches the 5-minute
-limit, which is why it needs 1.5.26 or later. A turn that stays silent longer
+6-minute corporate proxies. The plugin's own stall timer allows 330 seconds without
+progress, just over agy's 300, which is why it needs 1.5.26 or later. A turn that stays silent longer
 is cancelled and retried, and Carbon and Argon still stall at times (agy issue
 [1402](https://github.com/google-antigravity/antigravity-cli/issues/1402)).
 

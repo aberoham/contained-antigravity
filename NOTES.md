@@ -173,7 +173,7 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
   a maintainer put an Orchestrator Carbon stall down to 503 "No capacity"
   queuing (issue 1625), an Argon reporter saw no 429 or 503 retries (issue
   1635), and a mid-stream `connection reset by peer` report names no model
-  (issue 1786). The plugin now needs 1.5.10, its own stall timer was raised to
+  (issue 1786). The plugin then required 1.5.10, its own stall timer was raised to
   630 s to sit just above agy's, and the Opus and Haiku defaults moved to
   Google's default High level.
 - **agy 1.5.26 restored the stream idle timeout to 5 minutes** (noted
