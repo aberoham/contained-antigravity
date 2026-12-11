@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.4.2 (2026-12-11)
+
+### Changed
+
+- Lowered the default silent-stream stall timer (`DEFAULT_STALL_SECONDS`) from 630 s to 330 s and updated the stall documentation to match agy 1.5.26 restoring its stream idle timeout from 10 minutes back to 5 minutes.
+
+### Fixed
+
+- Classified `NON_RETRYABLE_QUOTA_EXCEEDED` (which agy 1.5.28 fails fast on instead of retrying) as a `quota` failure (exit 10).
+
 ## 0.4.1 (2026-12-07)
 
 ### Security

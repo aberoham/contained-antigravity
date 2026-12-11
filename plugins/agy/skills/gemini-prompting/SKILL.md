@@ -20,7 +20,7 @@ The companion already wraps `task` in `prompts/task.md` (telling Gemini 4 whethe
 - **No verdict without the material.** For a judgement on pasted material, add: "If anything you need is missing, say what and give no verdict."
 - **Exact copies.** If the user wants text copied from a file, say "open `<path>` in this session and copy it character for character, or say you could not open it".
 
-Keep the user's wording where it is already clear. Never add chain-of-thought or effort instructions ("think step by step", "be thorough", "check everything"): Gemini 4's thinking level already allocates latent reasoning tokens, and extra effort prompts lengthen silent turns toward `agy`'s 10-minute idle timeout. Do not raise `--model` unless the user asked, and never choose `xhigh`.
+Keep the user's wording where it is already clear. Never add chain-of-thought or effort instructions ("think step by step", "be thorough", "check everything"): Gemini 4's thinking level already allocates latent reasoning tokens, and extra effort prompts lengthen silent turns toward `agy`'s 5-minute idle timeout. Do not raise `--model` unless the user asked, and never choose `xhigh`.
 
 ## Gotchas
 

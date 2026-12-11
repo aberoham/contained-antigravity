@@ -286,8 +286,9 @@ Claude, and the tokens used, so you can see what the approval loop costs.
 
 agy sometimes stalls: its log shows `stream idle timeout: context deadline
 exceeded` while it retries the model without output. The timer is agy's
-own, 10 minutes since agy 1.5.10 (5 minutes before). The job runner treats
-that log line, or about ten and a half minutes without a stream event, as a
+own: 5 minutes again since agy 1.5.26 (raised to 10 minutes in 1.5.10, then
+restored for 6-minute corporate proxies). The job runner treats
+that log line, or about five and a half minutes without a stream event, as a
 stall. While a tool step is running, the stream is silent until
 the tool finishes, so the runner then waits up to 30 minutes. On a stall it
 stops agy and everything agy started, and resumes the same conversation on

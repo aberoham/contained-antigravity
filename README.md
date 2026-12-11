@@ -201,10 +201,9 @@ work, and it is the slowest model here. Use `--model carbon` with
 Argon scores below Neon and Hydrogen at their default levels; use
 `--model argon` when speed and token cost matter more.
 
-**Long turns.** Since agy 1.5.10, agy waits 10 minutes, not 5, before it
-treats a silent model as stalled and retries the turn, so a model can
-think for up to 10 minutes without output. That is why the plugin needs
-1.5.10 or later. A turn that stays silent longer is still cancelled and
+**Long turns.** agy 1.5.10 raised its stream idle timeout from 5 to 10
+minutes, and agy 1.5.26 restored it to 5 minutes so turns do not stall behind
+6-minute corporate proxies. A turn that stays silent longer is cancelled and
 retried, and Carbon and Argon still stall at times (agy issue
 [1402](https://github.com/google-antigravity/antigravity-cli/issues/1402)).
 

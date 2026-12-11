@@ -173,9 +173,12 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
   a maintainer put an Orchestrator Carbon stall down to 503 "No capacity"
   queuing (issue 1625), an Argon reporter saw no 429 or 503 retries (issue
   1635), and a mid-stream `connection reset by peer` report names no model
-  (issue 1786). The plugin now needs 1.5.10, its own stall timer is
+  (issue 1786). The plugin now needs 1.5.10, its own stall timer was raised to
   630 s to sit just above agy's, and the Opus and Haiku defaults moved to
   Google's default High level.
+- **agy 1.5.26 restored the stream idle timeout to 5 minutes** (noted
+  11 December 2026) to avoid retry loops behind 6-minute corporate proxies, so
+  `DEFAULT_STALL_SECONDS` returned to 330 s.
 - In a Claude Code session that has another plugin's hooks active,
   `CLAUDE_PLUGIN_DATA` can be set in the Bash tool's environment to that
   plugin's data directory; the job state then lands there. Harmless, but
