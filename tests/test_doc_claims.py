@@ -4,12 +4,13 @@ A security claim that overstates the boundary fails in the worst direction, so
 the known false claims get a check rather than a habit. The idea comes from
 yuting0624/antigravity-for-claude-code (`tests/check-sandbox-claims.py`).
 
-Rules are judged per sentence, after joining wrapped lines, and most also per
-pair of adjacent sentences in one paragraph: a sentence alone misses a claim
+Rules are judged per sentence, after joining wrapped lines, and per pair of
+adjacent sentences in one paragraph: a sentence alone misses a claim
 split across two, and a pair alone lets a correct neighbour's negation excuse
-a wrong sentence. A negation word outside the claim's own words excuses the
-text, so "cannot reach the internet" is still a claim while "does not mean the
-container has no network" is not. A claim spread over three sentences gets
+a wrong sentence; each clause is judged too, so a negation in one clause
+cannot excuse a claim in another. A negation word outside the claim's own
+wording excuses the text, so "cannot reach the internet" is still a claim
+while "does not mean the container has no network" is not. A claim spread over three sentences gets
 through; this guards against drift and does not replace reading the prose.
 
 NOTES.md and CHANGELOG.md are records of what was observed or changed, so
@@ -40,13 +41,21 @@ DOCS = sorted(
     }
 )
 
-NEGATION = re.compile(r"\bnot\b|n't\b|\bnever\b|\bno longer\b|\brather than\b|\bwithout\b", re.I)
+NEGATION = re.compile(r"\bnot\b|\bcannot\b|n't\b|\bnever\b|\bno longer\b|\brather than\b|\bwithout\b", re.I)
+# Clauses are judged too, so a negation in one clause cannot excuse a claim in
+# another: "has no network, so it can't send anything out".
+CLAUSE_BREAK = re.compile(r"[,;:]\s+|\s+(?:so|and|but|because|which)\s+", re.I)
+OS_ENFORCES = r"(?:operating[- ]system|\bOS\b|sandbox-exec)"
+ENFORCES = r"\b(?:enforc|guarantee|block)\w*"
+NO_RESTRICTION = r"(?! (?:restriction|limit|filter))"
+# Claims whose own wording contains a negation word, removed before the
+# negation check so they are not excused by themselves.
+NEGATED_CLAIMS = r"(?:cannot|can't|can not) reach|(?<!run )\bwithout (?:any )?network\b"
 
 
 class Rule(NamedTuple):
     reason: str
     patterns: tuple[str, ...]  # all must match, in any order
-    pairs: bool = True  # also judge adjacent sentences together
 
 
 RULES = (
@@ -59,17 +68,21 @@ RULES = (
         (r"\bsandboxed\b",),
     ),
     Rule(
-        # Single sentences only: "the hook enforces read-only access" beside a
-        # sentence about sandbox-exec is accurate.
+        # The operating system and the enforcing verb must share a sentence:
+        # "the hook enforces read-only access" beside a sentence about
+        # sandbox-exec is accurate.
         "host read-only jobs are enforced by the tool hook, not by the operating system",
-        (r"\bhost\b", r"read-only", r"operating[- ]system|\bOS\b|sandbox-exec", r"\benforc|\bguarantee|\bblock"),
-        pairs=False,
+        (
+            r"\bhost\b",
+            r"read-only",
+            rf"{OS_ENFORCES}[^.]*{ENFORCES}|{ENFORCES}[^.]*{OS_ENFORCES}",
+        ),
     ),
     Rule(
         "the container keeps network access, because agy must reach Google",
         (
             r"\bcontainer",
-            r"\bno network\b(?! (?:restriction|limit|filter))|\boffline\b|\bwithout (?:any )?network"
+            rf"\bno network\b{NO_RESTRICTION}|\boffline\b|(?<!run )\bwithout (?:any )?network\b{NO_RESTRICTION}"
             r"|\bnetwork (?:is |are )?(?:blocked|disabled|cut off|isolated)"
             r"|(?:cannot|can't|can not) reach (?:the )?(?:network|internet|any site)",
         ),
@@ -97,21 +110,19 @@ def paragraphs(text: str) -> list[list[tuple[int, str]]]:
 def claims(rule: Rule, text: str) -> bool:
     if not all(re.search(pattern, text, re.I) for pattern in rule.patterns):
         return False
-    rest = text
-    for pattern in rule.patterns:
-        rest = re.sub(pattern, " ", rest, flags=re.I)
-    return not NEGATION.search(rest)
+    return not NEGATION.search(re.sub(NEGATED_CLAIMS, " ", text, flags=re.I))
 
 
 def overclaims(text: str) -> list[str]:
     found = []
     for sentences in paragraphs(text):
         pairs = [(number, f"{first} {second}") for (number, first), (_, second) in zip(sentences, sentences[1:])]
+        clauses = [(number, part) for number, sentence in sentences for part in CLAUSE_BREAK.split(sentence)]
         for rule in RULES:
-            candidates = [*sentences, *pairs] if rule.pairs else sentences
-            for number, candidate in candidates:
+            for number, candidate in [*sentences, *pairs, *clauses]:
                 if claims(rule, candidate):
                     found.append(f"line {number}: {rule.reason}: {candidate[:160]}")
+                    break
     return found
 
 
@@ -132,6 +143,9 @@ def test_document_makes_no_containment_overclaim(path: Path):
         "The container can't reach the internet.",
         "The container runs without network access.",
         "The network is blocked inside the container.",
+        "The container has no network, so a prompt injection can't send anything out.",
+        "The container can't reach the internet, so it can't leak your code.",
+        "In host mode, tasks are read-only. The OS enforces this.",
     ],
 )
 def test_overclaims_are_caught(text):
@@ -147,6 +161,9 @@ def test_overclaims_are_caught(text):
         "In host mode, the hook enforces read-only access. macOS also runs agy under sandbox-exec.",
         "This controls agy's tools, not the network: in a container agy may still run curl.",
         "The container has no network restrictions.",
+        "The container runs without network restrictions.",
+        "The container cannot run without network access.",
+        "Container isolation does not mean the container has no network.",
         "Isolation is optional.\nThe container is the boundary.",
         "Run agy with --sandbox.\n\nContainment comes from the container.",
     ],
