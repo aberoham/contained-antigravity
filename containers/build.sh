@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the image the plugin runs agy in, for the current user's ids, then
-# delete the untagged images earlier builds of this project left behind.
+# Build the image the plugin runs agy in, for the current user's ids: a base
+# image without agy, then the agy layer on top. Then delete the untagged
+# images earlier builds of this project left behind.
 # Rebuilding does not touch the container sign-in, so after the image is
 # deleted (a `docker system prune`, a new Colima disk) this is all that is
 # needed.
@@ -23,8 +24,14 @@ if ((${#local_certs[@]} == 0 && ${#docker_certs[@]} > 0)); then
     cp "${docker_certs[@]}" "${here}/certs/"
 fi
 
-minimum="$(PYTHONPATH="${here}/../plugins/agy/scripts" python3 -c 'from agylib.agybin import MIN_VERSION_TEXT; print(MIN_VERSION_TEXT)')"
-docker build --build-arg "AGY_MIN_VERSION=${minimum}" --build-arg "UID=$(id -u)" --build-arg "GID=$(id -g)" -t "${image}" "${here}"
+# The base (everything except agy) is tagged beside the image, and the agy
+# layer is added by the plugin's own code, which container jobs also use to
+# update agy without rebuilding the base.
+export AGY_IMAGE="${image}"
+scripts="${here}/../plugins/agy/scripts"
+base="$(PYTHONPATH="${scripts}" python3 -c 'from agylib.container import base_image_name; print(base_image_name())')"
+docker build --build-arg "UID=$(id -u)" --build-arg "GID=$(id -g)" -t "${base}" "${here}"
+PYTHONPATH="${scripts}" python3 -c 'import sys; from agylib.container import build_cli; sys.exit(build_cli())'
 # Each rebuild leaves the previous image untagged. The label limits the prune
 # to this project's images. Images built before the project was renamed carry
 # the agy-cc.image label, so the first build after the rename removes those too.

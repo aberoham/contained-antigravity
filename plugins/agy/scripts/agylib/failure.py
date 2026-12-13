@@ -90,7 +90,8 @@ ADVICE = {
     "quota": "Google refused the request for quota. Wait, then resume this job.",
     "container": (
         "Docker could not run the job's container. Start Colima (`colima start`) or Docker Desktop, "
-        "rebuild a missing image with containers/build.sh, then start the job again."
+        "rebuild a missing image with containers/build.sh, then start the job again. A note above may say "
+        "why updating agy in the image failed."
     ),
 }
 BALANCE_ADVICE = (

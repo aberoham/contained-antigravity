@@ -12,7 +12,7 @@ Repository guidance for coding and review agents working on `contained-antigravi
 
 ## Development setup and checks
 
-Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the GitHub Actions, which the workflow pins to full commit hashes. Do not pin a tool version anywhere else.
+Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the GitHub Actions, which the workflow pins to full commit hashes. Do not pin a tool version anywhere else. The one exception is the uv inside the container image, which `containers/Dockerfile` pins by image digest and Dependabot updates.
 
 Set up once per clone:
 
@@ -64,6 +64,12 @@ Whenever changing flags, prompts, permissions, mounts or result rendering for `t
 4. **Approval `resume`:** keeps the interrupted round's `read_only_round` and `isolation`, retains existing `read_dirs` that still exist (dropping deleted ones with a note, revalidating survivors against protected paths in `container` mode, and merging any newly passed `--read-dir` directories), requires non-empty `results` or `--note`, and branches on `args.results_file is not None` so an empty results file accompanied by `--note` (such as `git diff --quiet`) still uses `prompts/resume-with-results.md` while a note-only resume states that the queued commands were not run.
 
 For container mounts (`--read-dir`), `_resolve_read_dirs()` verifies that each directory exists and `container.overlaps_protected()` refuses paths overlapping the configured sign-in directories (`~/.gemini/antigravity-cli`, `~/.gemini/agy-container-home` or `AGY_CONTAINER_HOME`) or plugin state directory (`state_root()`), including parent directories such as `~` or `~/.claude`. Under Colima's default macOS configuration, only `$HOME` is shared into the virtual machine, so container-mounted directories must sit under `$HOME` rather than `/tmp` or `/var/folders`.
+
+## Container image and agy updates
+
+- `containers/Dockerfile` builds only the base image (certificates, uv, the user), tagged by `container.base_image_name()` as the image's tag plus `-base`. The agy layer has one definition, `AGY_LAYER` in `agylib/container.py`, which `containers/build.sh` (through `build_cli()`) and job starts both use. Installed plugins ship only `plugins/agy/`, so nothing at job time may read `containers/`.
+- `container.refresh_image()` runs only from `refresh_container_image()` in the two job-start paths (`choose_isolation()` for fresh jobs, `continue_job()` for follow-ups and approval resumes), never from `report()`, `unavailable_reason()` or `/agy:setup`. It never fails a job; `unavailable_reason()` still refuses an image below `MIN_VERSION`. It does nothing when the job could not run in a container anyway (no sign-in to copy, a state directory the container cannot write), so an auto-isolation job that falls back to host mode never waits for a build.
+- A new image is tagged only after its agy runs and meets `MIN_VERSION`. The whole refresh, the lock wait included, stays within `REFRESH_SECONDS`, because `--wait-seconds` counts from the command's start (`args.started`). Only a successful or timed-out build that leaves the image short of the host's version, or a base image docker confirms is missing, is remembered and skipped for `RETRY_SECONDS`; any other failure, and any image below the minimum, is retried by the next job. An image whose version cannot be read is never rebuilt, so a slow probe never downloads agy. `image_version()` keeps only successful probes, and `main()` clears them per command.
 
 ## Claude Code command, agent and prompt rules
 

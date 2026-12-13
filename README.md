@@ -9,7 +9,7 @@ See [CHANGELOG.md](CHANGELOG.md) for notable changes and upgrade notes.
 - **Python 3.9+** and **git**
 - **agy 1.5.28+** on `PATH` or set via `AGY_BIN`
 - A working metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see the [Gemini Enterprise guide](plugins/agy/docs/gemini-enterprise.md)). Run `agy login` in a terminal to sign in to your Google Cloud project, then verify with `agy models`.
-- **Docker or Colima** (optional) for container isolation. Build the image once from your checkout with `./containers/build.sh`. If your network intercepts TLS, put its root certificates in `containers/certs/` as PEM-format `.crt` files before building. If that directory has none, the script copies `.crt` files directly inside `~/.docker/certs.d`, but not from subfolders. To change them later, replace the files in `containers/certs/` and rebuild. Without a usable container runtime, jobs default to host isolation. Passing `--isolation container` requires Docker and fails if it is unavailable. On Linux hosts using a system keyring for `agy`, run `./containers/signin.sh` from the clone to create a container-only sign-in.
+- **Docker or Colima** (optional) for container isolation. Build the image once from your checkout with `./containers/build.sh`. After that, a container job that finds an older agy in the image than on your host rebuilds the image's agy layer before it runs. If your network intercepts TLS, put its root certificates in `containers/certs/` as PEM-format `.crt` files before building. If that directory has none, the script copies `.crt` files directly inside `~/.docker/certs.d`, but not from subfolders. To change them later, replace the files in `containers/certs/` and rebuild. Without a usable container runtime, jobs default to host isolation. Passing `--isolation container` requires Docker and fails if it is unavailable. On Linux hosts using a system keyring for `agy`, run `./containers/signin.sh` from the clone to create a container-only sign-in.
 
 ## Setup prompt
 
@@ -64,33 +64,6 @@ codex plugin add agy@contained-antigravity
 ```
 
 Open a new thread in your target repository and ask, `"Use agy to review this branch against main"`. Codex invokes the `agy:agy-review` skill and prompts for shell approval as usual. Use the full job ID for status, results, or cancellation. Jobs continue after thread closure, store state in `~/.cache/agy-codex/state`, and accept `--isolation container`.
-
-## Migrating from `agy-cc`
-
-Run this once if you previously installed from the bundled `agy-cc` marketplace. Skip this section for fresh installs or unrelated external marketplaces (which keep their own ID).
-
-Codex reads the new catalog name when its marketplace refreshes and then cannot find `agy@agy-cc`, so Codex installs must migrate. Claude Code keeps the name it recorded when you added the marketplace, so an existing `agy@agy-cc` install keeps updating. There, migrating is optional, and the new install does not see the old install's jobs.
-
-1. Finish any active jobs. In Claude Code, resolve any `needs-approval` jobs, apply any patches you want to keep with `/agy:apply`, and save needed results before uninstalling `agy@agy-cc`.
-2. Remove the old plugin and marketplace entry for your client.
-
-   **Claude Code (terminal)**
-
-   ```bash
-   claude plugin uninstall agy@agy-cc --keep-data
-   claude plugin marketplace remove agy-cc
-   ```
-   `--keep-data` preserves persistent data under the old plugin ID. Reinstalling does not transfer it to `agy@contained-antigravity`.
-
-   **Codex**
-
-   ```bash
-   codex plugin remove agy@agy-cc
-   codex plugin marketplace remove agy-cc
-   ```
-
-3. Follow the install steps above to add `aberoham/contained-antigravity` and install `agy@contained-antigravity`.
-4. Update any team configs that reference `agy-cc` or `agy@agy-cc`.
 
 ## Use
 
@@ -299,3 +272,30 @@ is signed in. It checks the companion's commands against the real agy.
 
 Apache License 2.0. See [NOTICE](NOTICE) for the parts adapted from OpenAI's
 codex-plugin-cc.
+
+## Migrating from `agy-cc`
+
+Run this once if you previously installed from the bundled `agy-cc` marketplace. Skip this section for fresh installs or unrelated external marketplaces (which keep their own ID).
+
+Codex reads the new catalog name when its marketplace refreshes and then cannot find `agy@agy-cc`, so Codex installs must migrate. Claude Code keeps the name it recorded when you added the marketplace, so an existing `agy@agy-cc` install keeps updating. There, migrating is optional, and the new install does not see the old install's jobs.
+
+1. Finish any active jobs. In Claude Code, resolve any `needs-approval` jobs, apply any patches you want to keep with `/agy:apply`, and save needed results before uninstalling `agy@agy-cc`.
+2. Remove the old plugin and marketplace entry for your client.
+
+   **Claude Code (terminal)**
+
+   ```bash
+   claude plugin uninstall agy@agy-cc --keep-data
+   claude plugin marketplace remove agy-cc
+   ```
+   `--keep-data` preserves persistent data under the old plugin ID. Reinstalling does not transfer it to `agy@contained-antigravity`.
+
+   **Codex**
+
+   ```bash
+   codex plugin remove agy@agy-cc
+   codex plugin marketplace remove agy-cc
+   ```
+
+3. Follow the install steps above to add `aberoham/contained-antigravity` and install `agy@contained-antigravity`.
+4. Update any team configs that reference `agy-cc` or `agy@agy-cc`.

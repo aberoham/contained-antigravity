@@ -6,7 +6,7 @@ Run isolated read-only and adversarial code reviews with Google's Antigravity CL
 
 - **Python 3.9+**, **git**, and **agy 1.5.28+** on `PATH` or `AGY_BIN`
 - A metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see [docs/gemini-enterprise.md](docs/gemini-enterprise.md)). Sign in with `agy login` in a terminal and check `agy models`.
-- **Docker or Colima** (optional) for container isolation. Build once from a checkout with `./containers/build.sh`. Without Docker, jobs default to host mode and `--isolation container` fails. Linux keyring users run `./containers/signin.sh` for container sign-in.
+- **Docker or Colima** (optional) for container isolation. Build once from a checkout with `./containers/build.sh`; container jobs then keep agy in the image as new as your host's. Without Docker, jobs default to host mode and `--isolation container` fails. Linux keyring users run `./containers/signin.sh` for container sign-in.
 
 ## Install
 
@@ -162,6 +162,15 @@ it at all.
   have one owner without any ownership fix-up at start. Inside the container
   git trusts the working copy and has an identity (`agy plugin`), so agy may
   commit there; only the patch leaves.
+- When a container job starts and the image's agy is older than the agy on
+  your host, the companion first rebuilds only the image's agy layer from
+  Google's latest release. This takes about 15 seconds, and never more than a
+  minute, which counts against `--wait`. It leaves the base image
+  (`agy-sandbox:experiment-base`, built by `containers/build.sh`) as it is. If
+  the update fails, the job runs on the current image, provided it still meets
+  the minimum version, and the next job tries again. When Google's latest Linux
+  release is still older than your host's agy, jobs wait an hour before
+  downloading it again, unless your host's agy changes first.
 
 The container design follows Matt Pocock's
 [Sandcastle](https://github.com/mattpocock/sandcastle) (MIT): a bind-mounted

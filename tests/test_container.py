@@ -8,6 +8,7 @@ real container when Docker is reachable.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import shutil
@@ -60,11 +61,134 @@ def test_jobs_check_the_version_of_the_selected_runtime(contained, version):
     report = json.loads(contained.run("setup", "--json", **env).stdout)
     assert report["version_ok"] and report["isolation"] == "host"
     assert "1.5.28" in report["container_unavailable"] and "build.sh" in report["container_unavailable"]
-    refused = contained.run("review", "--isolation", "container", check=False, **env)
+    refused = contained.run("review", "--isolation", "container", check=False, FAKE_DOCKER_BUILD_FAILS="1", **env)
     assert refused.returncode == 17 and "1.5.28" in refused.stderr
+    if version != "unknown":  # an unreadable version is never rebuilt
+        assert "could not update agy in the image: ERROR: failed to solve" in refused.stderr
     refused = contained.run("review", "--isolation", "host", check=False, FAKE_HOST_VERSION=version)
     assert refused.returncode == 13 and "agy update" in refused.stderr
     assert contained.jobs() == []
+
+
+def _builds(companion) -> list[list[str]]:
+    if not companion.docker_calls.exists():
+        return []
+    calls = [json.loads(line) for line in companion.docker_calls.read_text().splitlines()]
+    return [c for c in calls if c[:1] == ["build"]]
+
+
+def _record(companion) -> dict:
+    return json.loads(container_record(companion).read_text())
+
+
+def container_record(companion) -> Path:
+    (path,) = Path(companion.env["AGY_CONTAINER_HOME"]).parent.glob("contained-antigravity-refresh-*.json")
+    return path
+
+
+def test_a_job_updates_agy_in_an_image_older_than_the_host(contained):
+    proc = contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert "Updating agy in the image agy-sandbox:experiment from 1.5.28" in proc.stderr
+    assert "The image now has agy 1.5.40." in proc.stderr
+    (build,) = _builds(contained)
+    assert "--no-cache" in build and build[-1] == "-"
+    (dockerfile,) = json.loads(Path(contained.env["FAKE_DOCKER_STATE"]).read_text())["dockerfiles"]
+    assert dockerfile.startswith("FROM agy-sandbox:experiment-base\nUSER root\n")
+    assert f"USER {os.getuid()}:{os.getgid()}\n" in dockerfile
+    runs = [c for c in contained.docker_runs() if "--interactive" in c]
+    assert runs and contained.job()["status"] == "completed"
+    assert _record(contained)["image"] == "1.5.40"
+    # The tagged image now has the newer agy, so the next job builds nothing.
+    contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert len(_builds(contained)) == 1
+
+
+def test_a_failed_update_runs_the_job_on_an_image_that_meets_the_minimum(contained):
+    proc = contained.run(
+        "review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30", FAKE_DOCKER_BUILD_FAILS="1"
+    )
+    assert "Note: could not update agy in the image" in proc.stderr
+    assert contained.job()["isolation"] == "container" and contained.job()["status"] == "completed"
+    # A failed build is not remembered, so the next job tries again.
+    assert not list(Path(contained.env["AGY_CONTAINER_HOME"]).parent.glob("contained-antigravity-refresh-*.json"))
+    contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert len(_builds(contained)) == 2
+
+
+def test_a_failed_update_of_an_image_below_the_minimum_is_retried_by_every_job(contained):
+    env = {"FAKE_IMAGE_VERSION": "1.5.27", "FAKE_DOCKER_BUILD_FAILS": "1"}
+    for _ in range(2):
+        refused = contained.run("review", "--isolation", "container", check=False, **env)
+        assert refused.returncode == 17 and "could not update agy in the image" in refused.stderr
+    assert len(_builds(contained)) == 2 and contained.jobs() == []
+
+
+@pytest.mark.parametrize(
+    ("env", "reason"),
+    [
+        ({"FAKE_DOCKER_BUILT_VERSION": "1.5.27"}, "in the new image, agy 1.5.27 is older than 1.5.28"),
+        ({"FAKE_DOCKER_TAG_FAILS": "1"}, "docker could not tag sha256:built as agy-sandbox:experiment"),
+    ],
+)
+def test_a_new_image_that_fails_its_checks_is_never_tagged(contained, env, reason):
+    proc = contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30", **env)
+    assert reason in proc.stderr
+    state = json.loads(Path(contained.env["FAKE_DOCKER_STATE"]).read_text())
+    assert state["tags"] == {}
+    assert contained.job()["status"] == "completed"
+
+
+def test_an_update_is_not_retried_for_the_same_versions_within_an_hour(contained):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BUILT_VERSION": "1.5.29"}
+    first = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "The image now has agy 1.5.29." in first.stderr and "try again after 60 minutes" in first.stderr
+    second = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "Updating agy" not in second.stderr and len(_builds(contained)) == 1
+    record = container_record(contained)
+    record.write_text(json.dumps({**_record(contained), "at": time.time() - container.RETRY_SECONDS - 1}))
+    contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert len(_builds(contained)) == 2
+    # A newer host agy is a new target, so it is tried at once.
+    contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.31")
+    assert len(_builds(contained)) == 3
+
+
+def test_a_missing_base_image_leaves_the_image_as_it_is_with_a_note(contained):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_NO_BASE": "1"}
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "base image agy-sandbox:experiment-base it would be rebuilt from is missing" in proc.stderr
+    assert _builds(contained) == [] and contained.job()["status"] == "completed"
+    again = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "missing" not in again.stderr
+    setup = contained.run("setup", **env).stdout
+    assert "Container agy updates: off" in setup
+
+
+def test_setup_and_host_jobs_never_build(contained):
+    report = json.loads(contained.run("setup", "--json", FAKE_HOST_VERSION="1.5.30").stdout)
+    assert report["image_base_state"] == "present" and report["image_agy_version"] == "1.5.28"
+    contained.run("review", "--isolation", "host", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert _builds(contained) == []
+
+
+def test_a_container_resume_updates_agy_first(contained):
+    contained.run("task", "--isolation", "container", "fix the bug", scenario="container")
+    assert _builds(contained) == []
+    proc = contained.run("task", "--resume-last", "carry on", scenario="container", FAKE_HOST_VERSION="1.5.30")
+    assert "The image now has agy 1.5.40." in proc.stderr and len(_builds(contained)) == 1
+
+
+@pytest.mark.parametrize(
+    ("image", "base"),
+    [
+        ("agy-sandbox:experiment", "agy-sandbox:experiment-base"),
+        ("agy-sandbox", "agy-sandbox:latest-base"),
+        ("localhost:5000/team/agy", "localhost:5000/team/agy:latest-base"),
+        ("localhost:5000/team/agy:v2", "localhost:5000/team/agy:v2-base"),
+    ],
+)
+def test_the_base_image_tag_follows_the_image_name(image, base):
+    assert container.base_image_name(image) == base
 
 
 def test_container_setup_accepts_supported_image_with_older_host(contained):
@@ -87,7 +211,8 @@ def test_container_resume_reports_unreachable_daemon_and_preserves_job(contained
 def test_resume_checks_runtime_before_changing_job_state(contained, isolation, key):
     contained.run("task", "--no-os-sandbox", "--isolation", isolation, "fix the bug", scenario="task")
     original = contained.job()
-    refused = contained.run("task", "--resume-last", "continue", check=False, **{key: "1.5.27"})
+    env = {key: "1.5.27", "FAKE_DOCKER_BUILD_FAILS": "1"}
+    refused = contained.run("task", "--resume-last", "continue", check=False, **env)
     assert refused.returncode in (13, 17) and "1.5.27" in refused.stderr
     assert contained.job() == original
 
@@ -826,3 +951,147 @@ def test_codex_read_dirs_may_not_expose_claude_code_job_state(tmp_path, monkeypa
     monkeypatch.setenv("AGY_COMPANION_STATE_DIR", str(container.codex_state_root()))
     claude_data = tmp_path / "home" / ".claude"
     assert "Claude Code's plugin data" in (container.overlaps_protected(claude_data) or "")
+
+
+@pytest.fixture
+def fake_docker_env(contained, monkeypatch):
+    """The contained fixture's docker, sign-in and agy, for calling the container module in this process."""
+    for name in ("HOME", "PATH", "AGY_BIN", "AGY_CONTAINER_HOME", "FAKE_DOCKER_STATE", "FAKE_DOCKER_CALLS"):
+        monkeypatch.setenv(name, contained.env[name])
+    monkeypatch.setenv("FAKE_DOCKER_MODE", "present")
+    monkeypatch.setattr(container, "_image_versions", {})
+    return contained
+
+
+def test_a_job_that_cannot_get_the_lock_runs_without_waiting_for_long(fake_docker_env, monkeypatch, capsys):
+    import fcntl
+
+    monkeypatch.setattr(container, "REFRESH_SECONDS", 0.5)
+    lock_path = Path(f"{container.refresh_record()}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        container.refresh_image((1, 5, 30))
+    assert "another job is still updating agy" in capsys.readouterr().err
+    assert _builds(fake_docker_env) == []
+    assert container._image_versions == {}  # the other job may retag the image
+
+
+def test_a_job_that_waited_for_the_lock_uses_the_image_another_job_updated(fake_docker_env, monkeypatch):
+    real_lock = container._refresh_lock
+
+    @contextlib.contextmanager
+    def lock_after_another_update(seconds):
+        Path(fake_docker_env.env["FAKE_DOCKER_STATE"]).write_text(
+            json.dumps({"tags": {"agy-sandbox:experiment": "1.5.30"}})
+        )
+        with real_lock(seconds) as held:
+            yield held
+
+    monkeypatch.setattr(container, "_refresh_lock", lock_after_another_update)
+    container.refresh_image((1, 5, 30))
+    assert _builds(fake_docker_env) == []
+
+
+def test_build_cli_reports_the_new_version_or_the_failure(fake_docker_env, monkeypatch, capsys):
+    assert container.build_cli() == 0
+    assert "Built agy-sandbox:experiment with agy 1.5.40." in capsys.readouterr().out
+    monkeypatch.setenv("FAKE_DOCKER_BUILD_FAILS", "1")
+    assert container.build_cli() == 1
+    expected = "Could not add agy to agy-sandbox:experiment-base: docker build exited with status 1."
+    assert expected in capsys.readouterr().err
+
+
+def test_a_failed_base_inspection_is_not_remembered(contained):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BASE_INSPECT_FAILS": "1"}
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "docker could not inspect the base image agy-sandbox:experiment-base" in proc.stderr
+    assert contained.job()["status"] == "completed" and _builds(contained) == []
+    assert not list(Path(contained.env["AGY_CONTAINER_HOME"]).parent.glob("contained-antigravity-refresh-*.json"))
+    contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert len(_builds(contained)) == 1
+
+
+@pytest.mark.parametrize("user", [f"{os.getuid() + 1}:{os.getgid()}", "agent", ""])
+def test_a_base_built_for_another_user_is_never_used(contained, user):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BASE_USER": user or " "}
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "was built for user" in proc.stderr and _builds(contained) == []
+    assert contained.job()["status"] == "completed"
+
+
+def test_a_failed_version_probe_is_asked_again(fake_docker_env, monkeypatch):
+    answers = iter([(1, 5, 28), None, (1, 5, 28)])
+    monkeypatch.setattr(container, "_ask_image_version", lambda image: next(answers))
+    monkeypatch.setenv("FAKE_DOCKER_NO_BASE", "1")
+    container.refresh_image((1, 5, 30))
+    # The re-check under the lock failed; the minimum check must ask again, not reuse the failure.
+    assert container.image_version() == (1, 5, 28)
+
+
+def test_a_filesystem_error_during_a_refresh_is_a_note(fake_docker_env, monkeypatch, tmp_path, capsys):
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("")
+    monkeypatch.setattr(container, "refresh_record", lambda: blocker / "refresh.json")
+    container.refresh_image((1, 5, 30))
+    assert "Note: could not update agy in the image:" in capsys.readouterr().err
+
+
+def test_a_refresh_with_no_time_left_builds_nothing(fake_docker_env, monkeypatch, capsys):
+    monkeypatch.setattr(container, "REFRESH_SECONDS", 0)
+    container.refresh_image((1, 5, 30))
+    assert "no time was left" in capsys.readouterr().err
+    assert _builds(fake_docker_env) == []
+
+
+def test_a_build_that_runs_out_of_time_is_remembered(fake_docker_env, monkeypatch, capsys):
+    monkeypatch.setattr(container, "_run_build", lambda *a: f"{container.BUILD_TIMED_OUT} 30 seconds")
+    container.refresh_image((1, 5, 30))
+    err = capsys.readouterr().err
+    assert "build took longer than 30 seconds; containers/build.sh allows 10 minutes" in err
+    record = json.loads(container.refresh_record().read_text())
+    assert record["wanted"] == "1.5.30" and record["image"] == "1.5.28"
+
+
+def test_a_slow_docker_call_cannot_push_a_refresh_past_its_budget(fake_docker_env, monkeypatch):
+    monkeypatch.setattr(container, "REFRESH_SECONDS", 11)
+    monkeypatch.setattr(container, "TAG_RESERVE", 0)
+    monkeypatch.setenv("FAKE_DOCKER_TAG_SLEEPS", "60")
+    started = time.monotonic()
+    container.refresh_image((1, 5, 30))
+    assert time.monotonic() - started < 15
+    assert container._refresh_deadline is None
+    calls = [json.loads(line) for line in fake_docker_env.docker_calls.read_text().splitlines()]
+    assert any(c[:1] == ["tag"] for c in calls)  # the build ran and the slow tag was cut short
+
+
+def test_an_image_below_the_minimum_is_retried_despite_a_record_and_recovers(contained):
+    env = {"FAKE_IMAGE_VERSION": "1.5.27", "FAKE_HOST_VERSION": "1.5.30"}
+    name = "contained-antigravity-refresh-agy-sandbox-experiment.json"
+    record = Path(contained.env["AGY_CONTAINER_HOME"]).parent / name
+    record.write_text(json.dumps({"wanted": "1.5.30", "image": "1.5.27", "at": time.time()}))
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "The image now has agy 1.5.40." in proc.stderr
+    assert contained.job()["isolation"] == "container" and contained.job()["status"] == "completed"
+
+
+def test_a_job_that_falls_back_to_host_mode_never_builds(contained):
+    token = Path(contained.env["AGY_CONTAINER_HOME"]) / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    token.unlink()
+    contained.run("review", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert contained.job()["isolation"] == "host" and _builds(contained) == []
+
+
+def test_a_build_that_overruns_its_time_reports_the_timeout(fake_docker_env, monkeypatch):
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(container.subprocess, "run", slow)
+    problem = container._run_build("FROM x\n", Path("/nonexistent/iid"), False, 30)
+    assert problem == f"{container.BUILD_TIMED_OUT} 30 seconds"
+
+
+def test_an_unreadable_image_version_never_starts_a_build(contained):
+    refused = contained.run("review", "--isolation", "container", check=False, FAKE_IMAGE_VERSION="unknown")
+    assert refused.returncode == 17 and "could not verify the agy version" in refused.stderr
+    assert _builds(contained) == []

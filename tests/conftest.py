@@ -59,6 +59,7 @@ class Companion:
             AGY_COMPANION_STATE_DIR=str(tmp / "state"),
             FAKE_AGY_CALLS=str(self.calls),
             FAKE_DOCKER_CALLS=str(self.docker_calls),
+            FAKE_DOCKER_STATE=str(tmp / "docker-state.json"),
             FAKE_DOCKER_MODE="present" if container_mode else "absent",
             AGY_CONTAINER_HOME=str(tmp / "container-home"),
             PYTHONDONTWRITEBYTECODE="1",

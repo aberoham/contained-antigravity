@@ -307,7 +307,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if reason:
         lines.append(f"Container mode is not available: {reason}.")
     else:
-        lines.append(f"Container: {report['image']} with sign-in under {report['signin_home']}")
+        lines.append(
+            f"Container: {report['image']} (agy {report['image_agy_version']}) with sign-in under "
+            f"{report['signin_home']}"
+        )
+    if report["image_base_state"] == "missing":
+        lines.append(
+            f"Container agy updates: off, because the base image {report['image_base']} is missing; "
+            "run containers/build.sh once from the plugin's source repository."
+        )
+    elif report["image_base_state"] == "unknown":
+        lines.append(f"Container agy updates: unknown, because docker could not inspect {report['image_base']}.")
     lines += [f"Problem: {p}" for p in report["problems"]] or ["Ready."]
     print("\n".join(lines))
     return 0
@@ -408,6 +418,12 @@ def require_host_version(binary: Path) -> None:
         raise ClassifiedError("agy-missing", f"{reason}; run `agy update`.")
 
 
+def refresh_container_image() -> None:
+    """Bring the image's agy up to the host's before a container round starts."""
+    host = agybin.find_agy()
+    container.refresh_image(agybin.agy_version(host) if host else None)
+
+
 def choose_isolation(args: argparse.Namespace) -> str:
     """Container when it is available, otherwise the host-side policy and sandbox.
 
@@ -424,6 +440,7 @@ def choose_isolation(args: argparse.Namespace) -> str:
     if wanted == "host":
         chosen = "host"
     else:
+        refresh_container_image()
         reason = container.unavailable_reason()
         if reason is not None and wanted == "container":
             raise ClassifiedError("container", f"container isolation is not available: {reason}.")
@@ -491,7 +508,9 @@ def wait_or_report(store: JobStore, job_id: str, args: argparse.Namespace) -> in
             f"Check /agy:status {job_id}; read it with /agy:result {job_id}."
         )
         return 0
-    deadline = time.monotonic() + (args.wait_seconds or DEFAULT_WAIT_SECONDS)
+    # Counted from the command's start, so updating the container image before
+    # the job starts comes out of the caller's wait rather than adding to it.
+    deadline = getattr(args, "started", time.monotonic()) + (args.wait_seconds or DEFAULT_WAIT_SECONDS)
     while time.monotonic() < deadline:
         job = store.read(job_id) or {}
         if job.get("status") in TERMINAL_STATUSES:
@@ -712,6 +731,7 @@ def continue_job(
         binary = agybin.find_agy() or binary
         require_host_version(binary)
     else:
+        refresh_container_image()
         reason = container.unavailable_reason()
         if reason:
             raise ClassifiedError("container", f"container isolation is not available: {reason}.")
@@ -1361,8 +1381,11 @@ def split_arguments(argv: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None, *, codex: bool = False) -> int:
+    started = time.monotonic()
+    container.forget_image_versions()
     argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser(codex=codex).parse_args(argv if codex else split_arguments(argv))
+    args.started = started
     try:
         return int(args.func(args) or 0)
     except ClassifiedError as exc:
