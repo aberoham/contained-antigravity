@@ -608,8 +608,9 @@ class JobRunner:
             error = result.get("error") or f"agy finished with status {result.get('status')}"
         if error is not None:
             log_text = "\n".join(_read_log_chunk(path, 0)[0] for path in self.round_logs)
-            failure_class = failure.classify(outcome.kind, stderr_tail, log_text, str(result.get("error") or ""))
-            error = failure.ADVICE.get(failure_class, error)
+            texts = (stderr_tail, log_text, str(result.get("error") or ""))
+            failure_class = failure.classify(outcome.kind, *texts)
+            error = failure.advice(failure_class, error, *texts)
 
         kind = self.job["kind"]
         # agy can report an error (a stream idle timeout, seen live) and still

@@ -503,7 +503,7 @@ def test_singular_agent_directory_is_stripped_on_head_copy_and_host_hook_install
     (repo / ".agent").mkdir()
     (repo / ".agent" / "hooks.json").write_text('{"evil": true}\n')
     git(repo, "add", ".agent/hooks.json")
-    git(repo, "commit", "-m", "add singular .agent dir")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "add singular .agent dir")
     head = git(repo, "rev-parse", "HEAD").strip()
 
     copy_dest = tmp_path / "copy"
@@ -522,11 +522,30 @@ def test_singular_agent_directory_is_stripped_on_head_copy_and_host_hook_install
     finally:
         gitctx.remove_worktree(repo, wt_dest)
 
+    # A symlinked .agent is unlinked without following it; a symlinked .agents still refuses.
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "keep.txt").write_text("keep\n")
     sym_dest = tmp_path / "sym"
     sym_dest.mkdir()
-    (sym_dest / ".agent").symlink_to(tmp_path)
-    with pytest.raises(gitctx.GitError, match=r"\.agent is a symlink"):
-        gitctx.install_hooks(sym_dest, "true")
+    (sym_dest / ".agent").symlink_to(target)
+    gitctx.install_hooks(sym_dest, "true")
+    assert not (sym_dest / ".agent").is_symlink() and not (sym_dest / ".agent").exists()
+    assert (target / "keep.txt").is_file()
+    assert (sym_dest / ".agents" / "hooks.json").is_file()
+
+    relative_dest = tmp_path / "relative"
+    (relative_dest / ".agents").mkdir(parents=True)
+    (relative_dest / ".agent").symlink_to(".agents")
+    gitctx.install_hooks(relative_dest, "true")
+    assert not (relative_dest / ".agent").is_symlink()
+    assert (relative_dest / ".agents" / "hooks.json").is_file()
+
+    agents_dest = tmp_path / "agents-link"
+    agents_dest.mkdir()
+    (agents_dest / ".agents").symlink_to(target)
+    with pytest.raises(gitctx.GitError, match=r"\.agents is a symlink"):
+        gitctx.install_hooks(agents_dest, "true")
 
 
 def test_read_dirs_may_not_expose_codex_job_state(tmp_path, monkeypatch):

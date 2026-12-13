@@ -34,6 +34,9 @@ LICENCE_NOT_VALID = "GEMINI_ENTERPRISE_LICENSE_NOT_VALID"
 # end (86,296 such log lines were found across this machine's agy logs on
 # 7 November 2026), so a job would otherwise wait for the stall timer.
 SESSION_EXPIRED = "Refresh token has expired"
+# agy's fast-fail messages for an exhausted balance. These are quota failures
+# (exit 10), but waiting does not help: someone has to add funds or credits.
+_BALANCE_NEEDLES = ("prepaid balance is insufficient", "ai credits balance is too low")
 
 # Lower-case substrings. Each was observed in agy's log, stderr or result,
 # or in docker's error output, unless its comment says otherwise.
@@ -57,8 +60,7 @@ _PATTERNS = (
             "resource_exhausted",
             "non_retryable_quota_exceeded",
             "code 429",
-            "prepaid balance is insufficient",
-            "ai credits balance is too low",
+            *_BALANCE_NEEDLES,
             "5-hour usage limit reached",
         ),
     ),
@@ -91,6 +93,23 @@ ADVICE = {
         "rebuild a missing image with containers/build.sh, then start the job again."
     ),
 }
+BALANCE_ADVICE = (
+    "agy's prepaid balance or AI credits ran out, so Google refused the request. Ask the account's "
+    "administrator to add funds or credits, then resume this job."
+)
+
+
+def advice(name: str | None, default: str | None, *texts: str) -> str | None:
+    """The message to show for a failure class, or default when the class has none.
+
+    An exhausted balance is a quota failure whose fix is adding funds, not
+    waiting, so it gets its own advice from the same texts classify read.
+    """
+    if name == "quota":
+        haystack = "\n".join(texts).lower()
+        if any(needle in haystack for needle in _BALANCE_NEEDLES):
+            return BALANCE_ADVICE
+    return ADVICE.get(name or "", default)
 
 
 def classify(outcome_kind: str, *texts: str) -> str:

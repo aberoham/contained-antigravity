@@ -450,13 +450,15 @@ def install_hooks(dest: Path, hook_command: str) -> None:
     agy's edits there, if any, are not applied either.
 
     A symlinked .agents could point back into the user's checkout, so the job
-    refuses to start rather than remove or write through it.
+    refuses to start rather than remove or write through it. Nothing is written
+    under .agent, so a symlinked .agent (often a compatibility link to .agents)
+    is unlinked; removing a link never follows it.
     """
     for directory in AGENTS_DIRS:
         agents = dest / directory
-        if agents.is_symlink():
+        if agents.is_symlink() and directory == AGENTS_DIR:
             raise GitError(f"{directory} is a symlink; agy jobs cannot run in this repository")
-        if agents.is_file():
+        if agents.is_symlink() or agents.is_file():
             agents.unlink()
         elif agents.exists():
             shutil.rmtree(agents)

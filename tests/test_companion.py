@@ -198,6 +198,30 @@ def test_writable_task_with_no_changes_omits_apply_hint_and_missing_read_dir_fai
     assert bad_followup.returncode == 2 and "not an existing directory" in bad_followup.stderr
 
 
+def test_a_recorded_read_dir_deleted_between_rounds_is_dropped_on_resume(companion, tmp_path):
+    first = tmp_path / "first"
+    first.mkdir()
+    companion.run("task", NO_SANDBOX, "--read-dir", str(first), "fix the bug", scenario="task")
+    job = companion.job()
+    assert job["read_dirs"] == [str(first.resolve())]
+    first.rmdir()
+    results = tmp_path / "results.txt"
+    results.write_text("$ make test\nok\nexit status: 0\n")
+    approval = companion.run("resume", job["id"], str(results), NO_SANDBOX, scenario="reply")
+    assert "no longer exists; this round runs without it" in approval.stderr
+    assert companion.job()["read_dirs"] == []
+
+    second, third = tmp_path / "second", tmp_path / "third"
+    second.mkdir()
+    third.mkdir()
+    companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(second), "more", scenario="reply")
+    assert companion.job()["read_dirs"] == [str(second.resolve())]
+    second.rmdir()
+    followup = companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(third), "again", scenario="reply")
+    assert "no longer exists; this round runs without it" in followup.stderr
+    assert companion.job()["read_dirs"] == [str(third.resolve())]
+
+
 def test_task_edits_worktree_only_queues_commands_and_resumes(companion, repo, tmp_path):
     proc = companion.run("task", NO_SANDBOX, "fix the bug", scenario="task")
     assert "needs-approval" in proc.stdout

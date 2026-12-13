@@ -14,13 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 ### Security
 
 - Blocked `run_workflow`, `swarm` and `schedule` in container job PreToolUse hooks so container jobs cannot spawn subagent workflows or swarm workers outside the single-agent job contract.
-- Protected and stripped singular `.agent/` alongside `.agents/` in host worktree hook installation, `--head <ref>` container copies, host write-policy checks and patch export excludes, matching agy 1.5.21's manifest discovery.
-- Protected `~/.gemini` (including `~/.gemini/config`) in container `--read-dir` overlap checks so shared agy configuration and local Model Context Protocol (MCP) credentials cannot be mounted into a job.
+- Protected and stripped singular `.agent/` alongside `.agents/` in host worktree hook installation, `--head <ref>` container copies, host write-policy checks and patch export excludes, matching agy 1.5.21's manifest discovery. A symlinked `.agent` is unlinked in the job's working copy without following it; a symlinked `.agents` still stops the job.
+- Protected `~/.gemini` (including `~/.gemini/config`) in container `--read-dir` overlap checks so shared agy configuration and local Model Context Protocol (MCP) credentials cannot be mounted into a job. Resuming a container job checks its recorded read directories against these paths again; a recorded directory that no longer exists is dropped with a note instead of blocking the resume.
 
 ### Fixed
 
 - Added `edit_file` to `WRITE_TOOLS` and `update_steps` to `PATHLESS_TOOLS` so host-mode writable tasks can use agy's `edit_file` tool (and plan read-back tracks it) and host jobs allow `update_steps`.
-- Classified agy's fast-fail prepaid balance, AI credits balance and 5-hour usage limit messages as `quota` failures (exit 10).
+- Classified agy's fast-fail prepaid balance, AI credits balance and 5-hour usage limit messages as `quota` failures (exit 10). An exhausted balance tells the user to have funds or credits added rather than to wait.
 - Parsed `Gemini ... (Extra High)` display names in `settings.json` to `-xhigh` model IDs.
 
 ## 0.5.0 (2026-12-11)

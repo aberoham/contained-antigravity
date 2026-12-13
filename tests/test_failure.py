@@ -43,6 +43,26 @@ def test_classify(kind, texts, expected):
     assert failure.classify(kind, *texts) == expected
 
 
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [
+        (["Your organization's prepaid balance is insufficient."], failure.BALANCE_ADVICE),
+        (["Your AI credits balance is too low to continue"], failure.BALANCE_ADVICE),
+        (["5-hour usage limit reached"], failure.ADVICE["quota"]),
+        (["429 RESOURCE_EXHAUSTED"], failure.ADVICE["quota"]),
+    ],
+)
+def test_an_exhausted_balance_gets_advice_to_add_funds_not_to_wait(texts, expected):
+    name = failure.classify("result", *texts)
+    assert name == "quota" and failure.exit_code(name) == 10
+    assert failure.advice(name, "agy's own error", *texts) == expected
+
+
+def test_advice_falls_back_to_the_original_error_for_classes_without_advice():
+    assert failure.advice("agy-failed", "agy's own error", "anything") == "agy's own error"
+    assert failure.advice(None, "agy's own error") == "agy's own error"
+
+
 def test_every_class_has_a_distinct_code_and_none_collides_with_usage_errors():
     codes = list(failure.EXIT_CODES.values())
     assert len(codes) == len(set(codes))
