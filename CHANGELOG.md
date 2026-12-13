@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 ### Changed
 
 - **Breaking:** Refused Gemini 4 Argon. Google deprecated it and from 15 December 2026 runs requests for it on Gemini 4 Carbon at Carbon's prices, so `--model argon`, any `gemini-4-argon` ID, an agy default set to Argon, and resuming a job that ran on Argon now exit 2 and name Neon and Carbon instead. Pass `--model neon` (or `--model carbon`) to resume such a job.
+- `/agy:setup` reports an agy default model of Argon as a problem.
 - Changed sign-in instructions in `/agy:setup`, the container sign-in check, the result-handling skill and the docs to `agy login`.
 - Corrected the reason the agent instructions give for never choosing `--model xhigh`: Neon XHigh now works on agy 1.5.30, but it makes turns slower and costlier, and Hydrogen still has no XHigh on Gemini Enterprise.
 
