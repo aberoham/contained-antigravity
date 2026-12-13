@@ -1,6 +1,6 @@
-# Contained Antigravity
+# Contained Antigravity: Claude Code plugin and Codex plugin for Google's Antigravity CLI (agy)
 
-Run isolated read-only code reviews and adversarial reviews with Google's Antigravity CLI (`agy`) from Claude Code or local Codex. Both clients support planning, rescue tasks, writing, patch application and approval resumes. They share the same local Python runner and `agy` sign-in. `agy` sends reviewed code to Google.
+Contained Antigravity is a Claude Code plugin and Codex plugin that runs Google's Antigravity CLI (`agy`) for read-only code reviews and adversarial reviews, including with Gemini 4 models. By default it runs `agy` in a Docker container when one is available, and otherwise in a separate git worktree under a tool policy hook. In host mode it never passes `agy` the `--dangerously-skip-permissions` flag. Both clients support planning, rescue tasks, writing, patch application and approval resumes. They share the same local Python runner and `agy` sign-in. `agy` sends reviewed code to Google.
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes and upgrade notes.
 

@@ -1,6 +1,6 @@
-# Contained Antigravity Plugin
+# Contained Antigravity: Claude Code plugin and Codex plugin for Google's Antigravity CLI (agy)
 
-Run isolated read-only and adversarial code reviews with Google's Antigravity CLI (`agy`) in Claude Code or local Codex. Both clients can plan, delegate tasks, draft prose, apply patches and resume jobs. They share one local Python runner and your `agy` sign-in. `agy` sends reviewed code to Google.
+Run isolated read-only and adversarial code reviews with Google's Antigravity CLI (`agy`), including with Gemini 4 models, in Claude Code or local Codex. Both clients can plan, delegate tasks, draft prose, apply patches and resume jobs. They share one local Python runner and your `agy` sign-in. `agy` sends reviewed code to Google.
 
 ## Prerequisites
 
