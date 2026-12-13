@@ -12,7 +12,7 @@ its host path. Every invocation is appended to FAKE_DOCKER_CALLS.
 FAKE_DOCKER_STATE and gives the new image agy FAKE_DOCKER_BUILT_VERSION
 (default 1.5.40), or fails when FAKE_DOCKER_BUILD_FAILS is set; `docker tag`
 then makes the tagged name run that version, unless FAKE_DOCKER_TAG_FAILS is
-set. FAKE_DOCKER_NO_BASE makes the
+set (FAKE_DOCKER_TAG_SLEEPS delays it by that many seconds). FAKE_DOCKER_NO_BASE makes the
 base image (a tag ending in -base) missing, FAKE_DOCKER_BASE_INSPECT_FAILS
 makes inspecting it fail for another reason, and FAKE_DOCKER_BASE_USER sets
 its USER.
@@ -161,6 +161,8 @@ def main() -> int:
     if argv[:1] == ["build"]:
         return build(argv[1:])
     if argv[:1] == ["tag"]:
+        if os.environ.get("FAKE_DOCKER_TAG_SLEEPS"):
+            time.sleep(float(os.environ["FAKE_DOCKER_TAG_SLEEPS"]))
         if os.environ.get("FAKE_DOCKER_TAG_FAILS"):
             sys.stderr.write("Error response from daemon: no such image\n")
             return 1

@@ -466,10 +466,20 @@ def overlaps_protected(directory: Path) -> str | None:
     return None
 
 
+# The time a refresh must finish by, while one runs. Every docker call made in
+# that time is cut short at it, so REFRESH_SECONDS bounds the whole refresh.
+_refresh_deadline: float | None = None
+
+
+def _remaining() -> float:
+    return float("inf") if _refresh_deadline is None else _refresh_deadline - time.monotonic()
+
+
 def _docker(*args: str, timeout: float = DOCKER_TIMEOUT) -> subprocess.CompletedProcess | None:
     binary = docker_bin()
     if not binary:
         return None
+    timeout = max(1.0, min(timeout, _remaining()))
     try:
         return subprocess.run([str(binary), *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
@@ -577,6 +587,7 @@ ENTRYPOINT ["agy"]
 REFRESH_SECONDS = 60  # the most a job start spends updating agy; one update took about 15 seconds on Colima
 BUILD_TIMEOUT = 600  # for containers/build.sh, which shows the build's progress
 PRUNE_TIMEOUT = 15
+TAG_RESERVE = 15  # kept back from a refresh's build for checking and tagging the new image
 RETRY_SECONDS = 3600
 IMAGE_LABEL = "contained-antigravity.image=sandbox"
 BUILD_TIMED_OUT = "the build took longer than"
@@ -654,7 +665,7 @@ def build_agy_layer(show_progress: bool = False, timeout: float = BUILD_TIMEOUT)
         return None, f"the base image {base} is not built; run containers/build.sh from the plugin's source repository"
     if user is None:
         return None, f"docker could not inspect the base image {base}"
-    if not image_user_matches(user):
+    if user != f"{os.getuid()}:{os.getgid()}":
         return (
             None,
             f"the base image {base} was built for user {user}, not {os.getuid()}:{os.getgid()}; "
@@ -678,16 +689,26 @@ def build_agy_layer(show_progress: bool = False, timeout: float = BUILD_TIMEOUT)
     if not tagged or tagged.returncode != 0:
         return None, f"docker could not tag {image_id} as {image_name()}"
     _image_versions[image_name()] = version
-    # A prune fails when another runs at the same time, such as the test
-    # suite's; what it would have removed then goes at the next build.
-    _docker("image", "prune", "--force", "--filter", f"label={IMAGE_LABEL}", timeout=PRUNE_TIMEOUT)
-    # Each build also leaves its agy layer, about 440 MB, in the build cache,
-    # which an image prune does not touch. This removes those entries except
-    # the one the new image still uses.
-    _docker(
-        "builder", "prune", "--force", "--filter", f"description~={re.escape(AGY_INSTALLER)}", timeout=PRUNE_TIMEOUT
-    )
+    _prune()
     return version, ""
+
+
+def _prune() -> None:
+    """Delete what earlier builds left, unless a refresh has run out of time; the next build catches up.
+
+    A prune fails when another runs at the same time, such as the test
+    suite's, and that failure is ignored for the same reason. Each build
+    also leaves its agy layer, about 440 MB, in the build cache, which an
+    image prune does not touch; the builder prune removes those entries
+    except the one the new image still uses.
+    """
+    for command in (
+        ("image", "prune", "--force", "--filter", f"label={IMAGE_LABEL}"),
+        ("builder", "prune", "--force", "--filter", f"description~={re.escape(AGY_INSTALLER)}"),
+    ):
+        if _remaining() < 2:
+            return
+        _docker(*command, timeout=PRUNE_TIMEOUT)
 
 
 def _tried_recently(record: object, wanted: tuple[int, ...], current: tuple[int, ...] | None) -> bool:
@@ -751,20 +772,24 @@ def refresh_image(host_version: tuple[int, ...] | None) -> None:
     downloads agy again. Any other failure is tried again by the next job.
     Notes go to standard error.
     """
+    global _refresh_deadline
+    _refresh_deadline = time.monotonic() + REFRESH_SECONDS
     try:
-        _refresh(host_version, time.monotonic() + REFRESH_SECONDS)
+        _refresh(host_version)
     except OSError as exc:
         _note(f"Note: could not update agy in the image: {exc}.")
+    finally:
+        _refresh_deadline = None
 
 
-def _refresh(host_version: tuple[int, ...] | None, deadline: float) -> None:
+def _refresh(host_version: tuple[int, ...] | None) -> None:
     wanted = max(agybin.MIN_VERSION, host_version or agybin.MIN_VERSION)
     if not (daemon_reachable() and image_present() and image_user_matches(image_user())):
         return
     current = image_version()
     if current is not None and current >= wanted:
         return
-    with _refresh_lock(max(0.0, deadline - time.monotonic())) as held:
+    with _refresh_lock(max(0.0, _remaining())) as held:
         if not held:
             # The other job may retag the image; the minimum check asks again.
             forget_image_versions()
@@ -774,14 +799,14 @@ def _refresh(host_version: tuple[int, ...] | None, deadline: float) -> None:
         current = image_version(fresh=True)
         if (current is not None and current >= wanted) or _tried_recently(read_json(refresh_record()), wanted, current):
             return
-        _refresh_locked(current, wanted, deadline)
+        _refresh_locked(current, wanted)
 
 
 def _remember(wanted: tuple[int, ...], image: tuple[int, ...] | None) -> None:
     write_json(refresh_record(), {"wanted": _version_text(wanted), "image": _version_text(image), "at": time.time()})
 
 
-def _refresh_locked(current: tuple[int, ...] | None, wanted: tuple[int, ...], deadline: float) -> None:
+def _refresh_locked(current: tuple[int, ...] | None, wanted: tuple[int, ...]) -> None:
     """Rebuild the agy layer if the base image exists, and remember an outcome that retrying soon would not change."""
     image, base = image_name(), base_image_name()
     state, _user = _base_state(base)
@@ -798,7 +823,7 @@ def _refresh_locked(current: tuple[int, ...] | None, wanted: tuple[int, ...], de
             )
         )
         return
-    budget = deadline - time.monotonic() - 2 * PRUNE_TIMEOUT
+    budget = _remaining() - TAG_RESERVE
     if budget < 10:
         _note("Note: no time was left to update agy in the image; the next job tries again.")
         return
@@ -885,7 +910,7 @@ def report() -> dict[str, object]:
         "image_user": user,
         "image_user_matches": present and image_user_matches(user),
         "image_base": base_image_name(),
-        "image_base_present": present and image_present(base_image_name()),
+        "image_base_state": _base_state(base_image_name())[0] if present else None,
         "state_mountable": present and state_mountable(),
         "signin_home": str(signin_home()),
         "container_signed_in": source is not None,
@@ -915,7 +940,7 @@ def unavailable_reason(status: dict[str, object] | None = None) -> str | None:
             f"{os.getuid()}:{os.getgid()}; rebuild it with containers/build.sh"
         )
     if status["image_version_problem"]:
-        if status["image_base_present"]:
+        if status["image_base_state"] == "present":
             return (
                 f"image {status['image']}: {status['image_version_problem']}. Container jobs update agy in the "
                 "image when they start and print a note when that fails; or run containers/build.sh"

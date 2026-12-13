@@ -165,7 +165,7 @@ def test_a_missing_base_image_leaves_the_image_as_it_is_with_a_note(contained):
 
 def test_setup_and_host_jobs_never_build(contained):
     report = json.loads(contained.run("setup", "--json", FAKE_HOST_VERSION="1.5.30").stdout)
-    assert report["image_base_present"] and report["image_agy_version"] == "1.5.28"
+    assert report["image_base_state"] == "present" and report["image_agy_version"] == "1.5.28"
     contained.run("review", "--isolation", "host", scenario="review", FAKE_HOST_VERSION="1.5.30")
     assert _builds(contained) == []
 
@@ -1010,8 +1010,9 @@ def test_a_failed_base_inspection_is_not_remembered(contained):
     assert len(_builds(contained)) == 1
 
 
-def test_a_base_built_for_another_user_is_never_used(contained):
-    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BASE_USER": f"{os.getuid() + 1}:{os.getgid()}"}
+@pytest.mark.parametrize("user", [f"{os.getuid() + 1}:{os.getgid()}", "agent", ""])
+def test_a_base_built_for_another_user_is_never_used(contained, user):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BASE_USER": user or " "}
     proc = contained.run("review", "--isolation", "container", scenario="review", **env)
     assert "was built for user" in proc.stderr and _builds(contained) == []
     assert contained.job()["status"] == "completed"
@@ -1047,3 +1048,13 @@ def test_a_build_that_runs_out_of_time_is_remembered(fake_docker_env, monkeypatc
     assert "build took longer than 30 seconds" in capsys.readouterr().err
     record = json.loads(container.refresh_record().read_text())
     assert record["wanted"] == "1.5.30" and record["image"] == "1.5.28"
+
+
+def test_a_slow_docker_call_cannot_push_a_refresh_past_its_budget(fake_docker_env, monkeypatch):
+    monkeypatch.setattr(container, "REFRESH_SECONDS", 11)
+    monkeypatch.setattr(container, "TAG_RESERVE", 0)
+    monkeypatch.setenv("FAKE_DOCKER_TAG_SLEEPS", "60")
+    started = time.monotonic()
+    container.refresh_image((1, 5, 30))
+    assert time.monotonic() - started < 15
+    assert container._refresh_deadline is None

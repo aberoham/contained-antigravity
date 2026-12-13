@@ -311,11 +311,13 @@ def cmd_setup(args: argparse.Namespace) -> int:
             f"Container: {report['image']} (agy {report['image_agy_version']}) with sign-in under "
             f"{report['signin_home']}"
         )
-    if report["image_present"] and not report["image_base_present"]:
+    if report["image_base_state"] == "missing":
         lines.append(
             f"Container agy updates: off, because the base image {report['image_base']} is missing; "
             "run containers/build.sh once from the plugin's source repository."
         )
+    elif report["image_base_state"] == "unknown":
+        lines.append(f"Container agy updates: unknown, because docker could not inspect {report['image_base']}.")
     lines += [f"Problem: {p}" for p in report["problems"]] or ["Ready."]
     print("\n".join(lines))
     return 0
