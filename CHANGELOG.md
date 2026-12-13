@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.7.0 (2026-12-13)
+
+### Changed
+
+- **Breaking:** Refused Gemini 4 Argon. Google deprecated it and from 15 December 2026 runs requests for it on Gemini 4 Carbon at Carbon's prices, so `--model argon`, any `gemini-4-argon` ID, an agy default set to Argon, and resuming a job that ran on Argon now exit 2 and name Neon and Carbon instead. Pass `--model neon` (or `--model carbon`) to resume such a job.
+- Changed sign-in instructions in `/agy:setup`, the container sign-in check, the result-handling skill and the docs to `agy login`.
+- Corrected the reason the agent instructions give for never choosing `--model xhigh`: Neon XHigh now works on agy 1.5.30, but it makes turns slower and costlier, and Hydrogen still has no XHigh on Gemini Enterprise.
+
+### Documentation
+
+- Removed Argon from the README's model guide, and stopped calling Hydrogen Google's default model.
+
 ## 0.6.0 (2026-12-13)
 
 ### Changed

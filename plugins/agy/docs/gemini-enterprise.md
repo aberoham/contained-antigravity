@@ -56,7 +56,7 @@ Placeholders are in capitals.
 - **Sign in once, interactively, before using this plugin.** Print mode uses
   the saved sign-in; without one it exits with `authentication required`
   (observed; [headless docs](https://antigravity.google/docs/cli/headless/)).
-  The plugin cannot sign in for you: run `agy` in a terminal window.
+  The plugin cannot sign in for you: run `agy login` in a terminal window.
 - **The flow:** Business account, then one of two alternatives. Continue with
   Google Cloud signs in with a Google account. With workforce identity
   federation (sign-in through your own identity provider), choose Advanced

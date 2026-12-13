@@ -17,7 +17,8 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
   that request returns `403 PERMISSION_DENIED`
   (`GEMINI_ENTERPRISE_LICENSE_NOT_VALID`, see
   `plugins/agy/docs/gemini-enterprise.md`). `containers/signin.sh` uses it as
-  the post-sign-in check and requires the Gemini 4 Argon models in the list.
+  the post-sign-in check, through the same `judge_models_listing` rule as
+  `/agy:setup`, which accepts any list of models.
 - The token file records how agy signed in, beside the credential:
   `auth_method`, `user_tier` (`gcp-ge-plus-tier` here), `project_id`,
   `region` and `wif_provider` (observed 29 October 2026, agy 1.4.7).
@@ -210,7 +211,9 @@ new figure is one run, so the order matters more than the seconds.
   `INVALID_ARGUMENT` on `generation_config.thinking_config.thinking_level`,
   "XHIGH". It failed the same way after Neon was switched on in the Gemini
   Enterprise app's feature controls, so on this seat (Gemini Enterprise
-  sign-in, agy 1.5.13) the API does not accept that level.
+  sign-in, agy 1.5.13) the API does not accept that level. On 13 December 2026,
+  with agy 1.5.30 on the same seat, `agy models` listed it as "Extra High"
+  and a one-line prompt on `gemini-4-neon-xhigh` answered.
 - Without `--model`, agy's `init` event has no `model` field, and no later
   event names the model. A `--conversation` resume without `--model`
   continues the conversation (it recalled its earlier reply), so a stall

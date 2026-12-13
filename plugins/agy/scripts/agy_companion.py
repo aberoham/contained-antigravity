@@ -210,6 +210,13 @@ def _merge_read_dirs(stored: list[str], raw_dirs: list[str] | None, in_container
     return merged, dropped
 
 
+def _usable_model(model: str | None) -> str | None:
+    reason = agybin.retired_model(model)
+    if reason:
+        raise UsageError(f"{reason}.")
+    return model
+
+
 # setup ------------------------------------------------------------------------
 
 
@@ -321,12 +328,15 @@ def start_job(
     job_id = new_job_id(kind)
     job_dir = store.jobs / job_id
     worktree = store.dir / "worktrees" / job_id
+    model = _usable_model(
+        agybin.resolve_model(args.model, caller=args.caller_model, settings=model_settings(isolation))
+    )
     record: dict[str, Any] = {
         "id": job_id,
         "kind": kind,
         "status": "queued",
         "phase": "starting",
-        "model": agybin.resolve_model(args.model, caller=args.caller_model, settings=model_settings(isolation)),
+        "model": model,
         "mode": None if (kind == "task" and not writable) else KIND_MODES[kind],
         "writable": writable,
         "worktree": str(worktree),
@@ -722,6 +732,7 @@ def continue_job(
                 settings=model_settings(current_iso),
                 current=record.get("model"),
             )
+        _usable_model(record.get("model"))  # also stops a job that started on a model since retired
         if read_only is not None:
             record["read_only_round"] = read_only
         if getattr(args, "web", False):

@@ -601,7 +601,7 @@ def unavailable_reason(status: dict[str, object] | None = None) -> str | None:
         )
     if not status["container_signed_in"]:
         return (
-            "agy is not signed in: run `agy` in a terminal and sign in (containers use a copy of that "
+            "agy is not signed in: run `agy login` in a terminal (containers use a copy of that "
             f"sign-in), or run containers/signin.sh for a container-only sign-in in {signin_home()}"
         )
     return None

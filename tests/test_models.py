@@ -32,7 +32,6 @@ NEON_MEDIUM = {"model": "Gemini 4 Neon (Medium)"}
         ("hydrogen", "claude-fable-5-2", {}, "gemini-4-hydrogen-high"),
         ("carbon-low", None, {}, "gemini-4-carbon-low"),
         ("carbon", None, {}, "gemini-4-carbon-medium"),
-        ("argon", None, {}, "gemini-4-argon-medium"),
         ("gemini-3.1-pro-high", "claude-opus-5-5", {}, "gemini-3.1-pro-high"),
         ("neon-max", None, {}, "neon-max"),
         ("neon-", None, {}, "neon-"),
@@ -116,3 +115,59 @@ def test_a_job_that_fails_before_agy_starts_shows_agy_default(companion):
     for text in (proc.stdout, companion.run("status").stdout, companion.run("status", job["id"]).stdout):
         assert "agy default" in text
         assert "None" not in text
+
+
+@pytest.mark.parametrize(
+    ("model", "retired"),
+    [
+        ("gemini-4-argon-medium", True),
+        ("Gemini-4-Argon-High", True),
+        ("gemini-4-argon", True),
+        ("gemini-4-argonaut-high", False),
+        ("gemini-4-carbon-medium", False),
+        (None, False),
+    ],
+)
+def test_retired_models_are_named(model, retired):
+    reason = agybin.retired_model(model) or ""
+    assert bool(reason) == retired
+    if retired:
+        assert "--model neon" in reason and "--model carbon" in reason
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--model", "argon"),
+        ("--model", "argon-low"),
+        ("--model", "gemini-4-argon-high"),
+    ],
+)
+def test_a_job_on_argon_is_refused_before_agy_runs(companion, args):
+    proc = companion.run("task", "--no-os-sandbox", *args, "do it", check=False)
+    assert proc.returncode == 2
+    assert "Gemini 4 Argon is retired" in proc.stderr
+    assert companion.agy_calls() == []
+
+
+def test_agy_settings_on_argon_are_refused(companion, tmp_path):
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.write_text(json.dumps({"model": "Gemini 4 Argon (Medium)"}))
+    proc = companion.run("task", "--no-os-sandbox", "do it", check=False)
+    assert proc.returncode == 2 and "--model neon" in proc.stderr
+    assert companion.agy_calls() == []
+
+
+def test_a_job_started_on_argon_must_change_model_to_resume(companion, repo, monkeypatch):
+    from agylib import state
+
+    monkeypatch.setenv("AGY_COMPANION_STATE_DIR", companion.env["AGY_COMPANION_STATE_DIR"])
+    companion.run("task", "--no-os-sandbox", "--model", "neon", "do it", scenario="reply")
+    job = companion.job()
+    state.JobStore(repo).update(job["id"], lambda r: r.update({"model": "gemini-4-argon-medium"}))
+    before = companion.job()
+    refused = companion.run("task", "--no-os-sandbox", "--resume-last", "more", check=False)
+    assert refused.returncode == 2 and "Gemini 4 Argon is retired" in refused.stderr
+    assert companion.job() == before
+    companion.run("task", "--no-os-sandbox", "--resume-last", "--model", "neon", "more", scenario="reply")
+    assert companion.job()["model"] == "gemini-4-neon-high"
