@@ -182,6 +182,13 @@ def test_an_explicit_argon_model_is_refused_before_agy_is_probed(companion):
     assert "1.5.20" not in proc.stderr
 
 
+@pytest.mark.parametrize("isolation", [(), ("--isolation", "container")])
+def test_an_explicit_argon_model_is_refused_before_docker_is_probed(contained, isolation):
+    proc = contained.run("review", *isolation, "--model", "gemini-4-argon-high", scenario="review", check=False)
+    assert proc.returncode == 2 and "Gemini 4 Argon is retired" in proc.stderr
+    assert not contained.docker_calls.exists() or contained.docker_calls.read_text() == ""
+
+
 def test_an_argon_job_needs_a_named_replacement_on_either_resume(companion, repo, tmp_path, monkeypatch):
     from agylib import state
 
@@ -203,3 +210,11 @@ def test_an_argon_job_needs_a_named_replacement_on_either_resume(companion, repo
         assert companion.job() == before
     companion.run("resume", job["id"], str(results), "--no-os-sandbox", "--model", "carbon", scenario="reply")
     assert companion.job()["model"] == "gemini-4-carbon-medium"
+
+
+def test_setup_reports_a_retired_default_model(companion, tmp_path):
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.write_text(json.dumps({"model": "Gemini 4 Argon (Medium)"}))
+    report = json.loads(companion.run("setup", "--json").stdout)
+    assert report["ready"] is False
+    assert any("gemini-4-argon-medium" in p and "--model neon" in p for p in report["problems"])

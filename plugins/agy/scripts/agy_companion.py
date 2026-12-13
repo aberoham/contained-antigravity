@@ -267,6 +267,8 @@ def setup_report() -> dict[str, Any]:
         problems.append("agy is not signed in. Run `agy login` in a terminal.")
     elif binary and signed_in is None:
         problems.append(f"Could not confirm agy's sign-in: {detail.rstrip('.')}.")
+    if retired := agybin.retired_model(report["default_model"]):
+        problems.append(f"agy's default model is {report['default_model']}. {retired}, or change agy's default model.")
     if binary and not report["gcp_project"]:
         problems.append("agy has no Google Cloud project set; choose one when you sign in.")
     report["ready"] = not problems
@@ -333,9 +335,6 @@ def start_job(
     if not binary:
         setup = "agy_codex.py setup" if getattr(args, "codex", False) else "/agy:setup"
         raise ClassifiedError("agy-missing", f"agy is not installed or not on PATH. Run {setup}.")
-    # An explicit --model is checked before any agy or docker process starts;
-    # a default from agy's settings is checked once isolation picks them.
-    _usable_model(agybin.resolve_model(args.model, caller=args.caller_model))
     root = gitctx.repo_root(os.getcwd())
     store = JobStore(root)
     isolation = choose_isolation(args)
@@ -417,6 +416,10 @@ def choose_isolation(args: argparse.Namespace) -> str:
     chosen = getattr(args, "chosen_isolation", None)
     if chosen:
         return chosen
+    # Every fresh job chooses its isolation first, so an explicit --model is
+    # checked here, before any docker or agy process starts. A default from
+    # agy's settings depends on the isolation and is checked in start_job.
+    _usable_model(agybin.resolve_model(getattr(args, "model", None), caller=getattr(args, "caller_model", None)))
     wanted = getattr(args, "isolation", None) or "auto"
     if wanted == "host":
         chosen = "host"
