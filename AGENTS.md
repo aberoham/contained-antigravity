@@ -20,9 +20,9 @@ Set up once per clone:
 uv run --only-group dev prek install
 ```
 
-prek then runs on each commit: ruff (fixing and formatting), ty, zizmor on `.github/`, standard file checks, and the plugin structure and shell-quoting tests. Run every hook with `uv run --only-group dev prek run --all-files`.
+prek then runs on each commit: ruff (fixing and formatting), ty, zizmor on `.github/`, standard file checks, and the plugin structure, shell-quoting and documentation claim tests. Run every hook with `uv run --only-group dev prek run --all-files`.
 
-Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`README.md`, `plugins/agy/README.md`, `CHANGELOG.md`, `NOTES.md` and the root `NOTICE`). The Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills`, both `LICENSE` files and `plugins/agy/NOTICE` are tested and still run CI. CI's commands are below; `MATRIX_PYTHON` is the cell's Python, `3.9` or `3.13`:
+Continuous Integration (CI) in `.github/workflows/ci.yml` runs a matrix of `ubuntu-latest` and `macos-latest` across Python `3.9` and `3.13`, plus a zizmor audit of the workflows. It skips pull requests and pushes that change only documents no check reads (`CHANGELOG.md`, `NOTES.md` and the root `NOTICE`). Both READMEs, `AGENTS.md` and the Markdown under `plugins/agy/` are read by `tests/test_doc_claims.py`, which fails on a containment claim the plugin does not provide, and the Markdown under `plugins/agy/commands`, `agents`, `skills` and `codex-skills`, both `LICENSE` files and `plugins/agy/NOTICE` are tested by the structure checks, so all of them still run CI. CI's commands are below; `MATRIX_PYTHON` is the cell's Python, `3.9` or `3.13`:
 
 ```text
 uv run --locked --only-group dev ruff check plugins tests
@@ -34,7 +34,7 @@ uv run --locked --only-group dev --python "$MATRIX_PYTHON" pytest -q
 Locally, run the last line as `uv run --locked --only-group dev --python 3.13 pytest -q`, and on the oldest supported Python as `uv run --locked --only-group dev --isolated --python 3.9 pytest -q`. The dev group selects pytest 8.4 there, because pytest 9 needs Python 3.10, and `--isolated` keeps the run out of the project's `.venv`, which other commands and prek use with Python 3.13 (`.python-version`). Swapping that environment's Python while a suite runs from it breaks the run.
 
 - **Scope iterative test runs.** Unscoped `pytest` exercises real stall, session-expiry and process-termination timers, macOS `sandbox-exec`, and a Docker image build in `tests/test_real_container.py`. During iterative edits and review passes, run targeted files or `-k` filters:
-  - Structure and shell-quoting checks: `uv run --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py`
+  - Structure, shell-quoting and documentation claim checks: `uv run --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py tests/test_doc_claims.py`
   - Companion and prompt checks: `uv run --only-group dev pytest -q tests/test_companion.py tests/test_review_refs.py tests/test_failure.py`
 - **Never run `tests/test_real_container.py` in two processes at once.** Its module fixture runs `docker image prune --force --filter label=contained-antigravity.image=test`, and Docker fails concurrent prune calls with `a prune operation is already running`. Run the full suite (including `test_real_container.py`) once serially before opening or merging a pull request.
 - **Keep external review passes fast.** When running `codex exec -s read-only` (or another review agent) over a diff here, tell it in the prompt to run targeted test files rather than the unscoped suite, and do not run `test_real_container.py` on the host at the same time.
