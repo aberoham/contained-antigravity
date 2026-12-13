@@ -217,6 +217,12 @@ def test_a_recorded_read_dir_deleted_between_rounds_is_dropped_on_resume(compani
     companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(second), "more", scenario="reply")
     assert companion.job()["read_dirs"] == [str(second.resolve())]
     second.rmdir()
+    refused = companion.run(
+        "task", NO_SANDBOX, "--resume-last", "--read-dir", str(tmp_path / "missing"), "again", check=False
+    )
+    assert refused.returncode == 2 and "not an existing directory" in refused.stderr
+    assert "no longer exists" not in refused.stderr  # nothing is dropped when the resume fails
+    assert companion.job()["read_dirs"] == [str(second.resolve())]
     followup = companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(third), "again", scenario="reply")
     assert "no longer exists; this round runs without it" in followup.stderr
     assert companion.job()["read_dirs"] == [str(third.resolve())]

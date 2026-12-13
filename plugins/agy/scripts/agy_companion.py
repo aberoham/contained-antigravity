@@ -196,21 +196,18 @@ def _resolve_read_dirs(raw_dirs: list[str] | None, in_container: bool) -> list[s
     return list(dict.fromkeys(str(directory) for _raw, directory in pairs))
 
 
-def _merge_read_dirs(stored: list[str], raw_dirs: list[str] | None, in_container: bool) -> list[str]:
-    """A resumed job's read directories: the recorded ones that still exist, then any new ones.
+def _merge_read_dirs(stored: list[str], raw_dirs: list[str] | None, in_container: bool) -> tuple[list[str], list[str]]:
+    """A resumed job's read directories, and the recorded ones dropped because they no longer exist.
 
     New --read-dir values get the full check. A recorded directory that has
-    since been deleted is dropped with a note rather than blocking the resume,
-    and in container mode the survivors are checked against the protected
-    paths again, because those checks may have grown since the job started.
+    since been deleted is dropped rather than blocking the resume, and in
+    container mode the survivors are checked against the protected paths
+    again, because those checks may have grown since the job started.
     """
-    kept = []
-    for raw in stored:
-        if Path(raw).is_dir():
-            kept.append(raw)
-        else:
-            print(f"Note: --read-dir {raw} no longer exists; this round runs without it.", file=sys.stderr)
-    return list(dict.fromkeys([*_resolve_read_dirs(kept, in_container), *_resolve_read_dirs(raw_dirs, in_container)]))
+    kept = [raw for raw in stored if Path(raw).is_dir()]
+    dropped = [raw for raw in stored if raw not in kept]
+    merged = list(dict.fromkeys([*_resolve_read_dirs(kept, in_container), *_resolve_read_dirs(raw_dirs, in_container)]))
+    return merged, dropped
 
 
 # setup ------------------------------------------------------------------------
@@ -625,7 +622,8 @@ def cmd_task(args: argparse.Namespace) -> int:
             )
         in_prev_container = previous.get("isolation") == "container"
         extra_dirs = _resolve_read_dirs(args.read_dir, in_prev_container)
-        combined_dirs = list(dict.fromkeys([*(previous.get("read_dirs") or []), *extra_dirs]))
+        recorded_dirs = [raw for raw in previous.get("read_dirs") or [] if Path(raw).is_dir()]
+        combined_dirs = list(dict.fromkeys([*recorded_dirs, *extra_dirs]))
         _print_unreachable_note(
             unreachable_names(request, store.root, combined_dirs, in_prev_container), in_prev_container
         )
@@ -688,14 +686,17 @@ def continue_job(
         if reason:
             raise ClassifiedError("container", f"container isolation is not available: {reason}.")
 
+    dropped_dirs: list[str] = []
+
     def mutate(record: dict[str, Any]) -> None:
         if record.get("status") in ACTIVE_STATUSES:
             raise UsageError(f"Job {job_id} is still running.")
         if record.get("generation") != job.get("generation"):
             raise UsageError(f"Job {job_id} has already resumed; check its latest result.")
-        merged_dirs = _merge_read_dirs(
+        merged_dirs, dropped = _merge_read_dirs(
             record.get("read_dirs") or [], getattr(args, "read_dir", None), current_iso == "container"
         )
+        dropped_dirs.extend(dropped)  # reported only once the resume is recorded
         # Checked under the lock that cleanup and expiry also take.
         worktree = record.get("worktree")
         if not worktree or not Path(worktree).is_dir():
@@ -734,6 +735,8 @@ def continue_job(
         record.update({"pid": None, "agy_pid": None})
 
     record = store.update(job_id, mutate)
+    for raw in dropped_dirs:
+        print(f"Note: --read-dir {raw} no longer exists; this round runs without it.", file=sys.stderr)
     message += round_notes(record)
     job_dir = store.job_dir(job_id)
     if record.get("isolation") != "container":
