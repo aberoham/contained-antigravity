@@ -1,0 +1,8 @@
+# Containment sentences checked against the code; see tests/test_doc_claims.py.
+# One per line: <document path>, a tab, the sentence exactly as sentences() prints it.
+AGENTS.md	Workspace writes are blocked by a read-only bind mount in `container` mode and by the `PreToolUse` hook policy in `host` mode (`sandbox-exec` in host mode still lists the worktree in `writable_paths`, so host read-only enforcement is hook-based rather than an operating-system guarantee).
+README.md	If my network intercepts TLS and the build fails on certificates, read the README's Prerequisites and tell me which root certificates to put in `containers/certs/`.
+README.md	If your network intercepts TLS, put its root certificates in `containers/certs/` as PEM-format `.crt` files before building.
+README.md	This controls agy's tools, not the network: in a container agy may still run `curl` to reach any site.
+plugins/agy/README.md	What the container does not change: agy still has the network, because it must reach Google, so a prompt injection in the repository can send out anything the container can read: the repository, any `--read-dir` directory, and the job's copy of the sign-in.
+AGENTS.md	Both READMEs, `AGENTS.md` and the Markdown under `plugins/agy/` are read by `tests/test_doc_claims.py`, which fails when a sentence about containment (agy's `--sandbox` flag, "sandboxed", the container and the network, host read-only jobs and the operating system) is not in `tests/fixtures/approved-containment-wording.txt`; check a new or edited sentence against the code before adding it.

@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 
 ### Tests
 
-- Added a check that fails when a document claims containment the plugin does not provide: `--sandbox` as containment, "sandboxed", host read-only enforced by the operating system, or a container without network access. The idea comes from yuting0624/antigravity-for-claude-code.
+- Added a check on containment wording: any sentence in the READMEs, `AGENTS.md` or the plugin's Markdown that mentions agy's `--sandbox` flag, "sandboxed", the container and the network, or host read-only jobs and the operating system must be in `tests/fixtures/approved-containment-wording.txt`, so a new or edited claim fails until someone checks it against the code. The idea comes from yuting0624/antigravity-for-claude-code.
+- CI now runs on pull requests that change only a README, because the check reads them.
 
 ## 0.7.0 (2026-12-13)
 

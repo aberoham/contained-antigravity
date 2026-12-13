@@ -41,5 +41,5 @@ repos:
         name: plugin structure, shell-quoting and documentation claim tests
         entry: uv run --locked --only-group dev pytest -q tests/test_plugin_structure.py tests/test_shell_snippets.py tests/test_doc_claims.py
         language: system
-        files: ^(plugins/agy/|\.claude-plugin/|LICENSE$|README\.md$|AGENTS\.md$|containers/signin\.sh$|tests/test_plugin_structure\.py|tests/test_shell_snippets\.py|tests/test_doc_claims\.py)
+        files: ^(plugins/agy/|\.claude-plugin/|LICENSE$|README\.md$|AGENTS\.md$|containers/signin\.sh$|tests/test_plugin_structure\.py|tests/test_shell_snippets\.py|tests/test_doc_claims\.py|tests/fixtures/approved-containment-wording\.txt)
         pass_filenames: false

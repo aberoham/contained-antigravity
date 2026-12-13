@@ -159,6 +159,7 @@ def test_review_runs_in_a_container_with_only_the_job_paths_mounted(contained, r
     (call,) = contained.agy_calls()
     assert call["argv"][-1] == "--dangerously-skip-permissions"
     assert "--json-schema" in call["argv"]
+    assert "--disable-slash-commands" in call["argv"]
     assert "read-only shell commands" in json.loads(call["stdin"])["message"]["content"]
     assert not worktree.exists()
 

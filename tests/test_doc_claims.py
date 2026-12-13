@@ -1,17 +1,19 @@
-"""Fail when a document claims containment the plugin does not provide.
+"""Fail when a document's containment wording changes without a reviewer reading it.
 
-A security claim that overstates the boundary fails in the worst direction, so
-the known false claims get a check rather than a habit. The idea comes from
-yuting0624/antigravity-for-claude-code (`tests/check-sandbox-claims.py`).
+A security claim that overstates the boundary fails in the worst direction.
+The idea of checking for it comes from yuting0624/antigravity-for-claude-code
+(`tests/check-sandbox-claims.py`), but this test does not try to tell a claim
+from a disclaimer: parsing negation in free prose produced new false results
+in every review. Instead, any sentence that touches a topic where the plugin's
+boundary is easy to overstate must appear, word for word, in
+`tests/fixtures/approved-containment-wording.txt`. A new
+or edited sentence fails until someone checks it against the code and adds it.
 
-Rules are judged per sentence, after joining wrapped lines, and per pair of
-adjacent sentences in one paragraph: a sentence alone misses a claim
-split across two, and a pair alone lets a correct neighbour's negation excuse
-a wrong sentence; each clause is judged too, so a negation in one clause
-cannot excuse a claim in another. A negation word outside the claim's own
-wording excuses the text, so "cannot reach the internet" is still a claim
-while "does not mean the container has no network" is not. A claim spread over three sentences gets
-through; this guards against drift and does not replace reading the prose.
+The topics:
+- agy's `--sandbox` flag, which restricts terminal commands only;
+- the word "sandboxed";
+- the container and the network, which the container keeps;
+- host read-only jobs and the operating system, which does not enforce them.
 
 NOTES.md and CHANGELOG.md are records of what was observed or changed, so
 they are not checked.
@@ -21,152 +23,104 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 from conftest import REPO
 
 PLUGIN = REPO / "plugins" / "agy"
-DOCS = sorted(
-    {
-        REPO / "README.md",
-        REPO / "AGENTS.md",
-        *PLUGIN.glob("*.md"),
-        *PLUGIN.glob("docs/*.md"),
-        *PLUGIN.glob("prompts/*.md"),
-        *PLUGIN.glob("commands/*.md"),
-        *PLUGIN.glob("agents/*.md"),
-        *PLUGIN.glob("skills/*/SKILL.md"),
-        *PLUGIN.glob("codex-skills/*/SKILL.md"),
-    }
+DOCS = sorted({REPO / "README.md", REPO / "AGENTS.md", *PLUGIN.rglob("*.md")})
+
+TOPICS = (
+    (r"--sandbox\b",),
+    (r"\bsandboxed\b",),
+    (r"\bcontainer", r"\bnetwork|\binternet\b|\boffline\b"),
+    (r"\bhost\b", r"\bread[- ]only\b", r"operating[- ]system|\bOS\b|sandbox-exec"),
 )
 
-NEGATION = re.compile(r"\bnot\b|\bcannot\b|n't\b|\bnever\b|\bno longer\b|\brather than\b|\bwithout\b", re.I)
-# Clauses are judged too, so a negation in one clause cannot excuse a claim in
-# another: "has no network, so it can't send anything out".
-CLAUSE_BREAK = re.compile(r"[,;:]\s+|\s+(?:so|and|but|because|which)\s+", re.I)
-OS_ENFORCES = r"(?:operating[- ]system|\bOS\b|sandbox-exec)"
-ENFORCES = r"\b(?:enforc|guarantee|block)\w*"
-NO_RESTRICTION = r"(?! (?:restriction|limit|filter))"
-# Claims whose own wording contains a negation word, removed before the
-# negation check so they are not excused by themselves.
-NEGATED_CLAIMS = r"(?:cannot|can't|can not) reach|(?<!run )\bwithout (?:any )?network\b"
+# Markdown blocks that start a new unit even without a blank line before them.
+BLOCK_START = re.compile(r"^\s*(?:#|\||[-*+] |\d+[.)] )")
+SENTENCE_END = re.compile(r"([.!?][*_`'\")\]]*)\s+")
+
+# Sentences checked against the code, by file, one per line.
+APPROVED_FILE = REPO / "tests" / "fixtures" / "approved-containment-wording.txt"
 
 
-class Rule(NamedTuple):
-    reason: str
-    patterns: tuple[str, ...]  # all must match, in any order
-
-
-RULES = (
-    Rule(
-        "agy's --sandbox flag restricts terminal commands only and is not containment",
-        (r"--sandbox\b", r"\bcontain(?:s|ed|ing|ment)?\b|\bisolat|\bconfin|\bprotect"),
-    ),
-    Rule(
-        "host isolation is not sandboxed; the plugin as a whole is not either",
-        (r"\bsandboxed\b",),
-    ),
-    Rule(
-        # The operating system and the enforcing verb must share a sentence:
-        # "the hook enforces read-only access" beside a sentence about
-        # sandbox-exec is accurate.
-        "host read-only jobs are enforced by the tool hook, not by the operating system",
-        (
-            r"\bhost\b",
-            r"read-only",
-            rf"{OS_ENFORCES}[^.]*{ENFORCES}|{ENFORCES}[^.]*{OS_ENFORCES}",
-        ),
-    ),
-    Rule(
-        "the container keeps network access, because agy must reach Google",
-        (
-            r"\bcontainer",
-            rf"\bno network\b{NO_RESTRICTION}|\boffline\b|(?<!run )\bwithout (?:any )?network\b{NO_RESTRICTION}"
-            r"|\bnetwork (?:is |are )?(?:blocked|disabled|cut off|isolated)"
-            r"|(?:cannot|can't|can not) reach (?:the )?(?:network|internet|any site)",
-        ),
-    ),
-)
-
-
-def paragraphs(text: str) -> list[list[tuple[int, str]]]:
-    """Join wrapped lines into paragraphs of numbered sentences."""
-    result: list[list[tuple[int, str]]] = []
-    lines: list[str] = []
-    start = 1
-    for number, line in enumerate([*text.splitlines(), ""], 1):
-        if line.strip():
-            if not lines:
-                start = number
-            lines.append(line.strip())
-        elif lines:
-            parts = re.split(r"(?<=[.!?])\s+", " ".join(lines))
-            result.append([(start, part) for part in parts if part.strip()])
-            lines = []
+def approved() -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {}
+    for line in APPROVED_FILE.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            name, sentence = line.split("\t", 1)
+            result.setdefault(name, set()).add(sentence)
     return result
 
 
-def claims(rule: Rule, text: str) -> bool:
-    if not all(re.search(pattern, text, re.I) for pattern in rule.patterns):
-        return False
-    return not NEGATION.search(re.sub(NEGATED_CLAIMS, " ", text, flags=re.I))
+def units(text: str) -> list[str]:
+    """Paragraphs, list items, table rows and headings, with wrapped lines joined."""
+    blocks: list[list[str]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            blocks.append([])
+        elif BLOCK_START.match(line) or not blocks:
+            blocks.append([line.strip()])
+        else:
+            blocks[-1].append(line.strip())
+    return [" ".join(block) for block in blocks if block]
 
 
-def overclaims(text: str) -> list[str]:
-    found = []
-    for sentences in paragraphs(text):
-        pairs = [(number, f"{first} {second}") for (number, first), (_, second) in zip(sentences, sentences[1:])]
-        clauses = [(number, part) for number, sentence in sentences for part in CLAUSE_BREAK.split(sentence)]
-        for rule in RULES:
-            for number, candidate in [*sentences, *pairs, *clauses]:
-                if claims(rule, candidate):
-                    found.append(f"line {number}: {rule.reason}: {candidate[:160]}")
-                    break
-    return found
+def sentences(text: str) -> list[str]:
+    split = (SENTENCE_END.sub("\\1\n", unit).split("\n") for unit in units(text))
+    return [part.strip() for parts in split for part in parts if part.strip()]
 
 
-@pytest.mark.parametrize("path", DOCS, ids=lambda p: str(p.relative_to(REPO)))
-def test_document_makes_no_containment_overclaim(path: Path):
-    assert overclaims(path.read_text(encoding="utf-8")) == []
+def touches_topic(sentence: str) -> bool:
+    return any(all(re.search(p, sentence, re.I) for p in topic) for topic in TOPICS)
+
+
+def flagged(text: str) -> list[str]:
+    return [s for s in sentences(text) if touches_topic(s)]
+
+
+@pytest.mark.parametrize("path", DOCS, ids=lambda p: p.relative_to(REPO).as_posix())
+def test_containment_wording_is_reviewed(path: Path):
+    name = path.relative_to(REPO).as_posix()
+    unreviewed = [s for s in flagged(path.read_text(encoding="utf-8")) if s not in approved().get(name, set())]
+    assert not unreviewed, (
+        f"{name} has containment wording no one has checked. Check each sentence against the code, "
+        f"then add it to tests/fixtures/approved-containment-wording.txt:\n" + "\n".join(unreviewed)
+    )
+
+
+def test_approved_sentences_still_exist():
+    stale = [
+        f"{name}: {sentence}"
+        for name, listed in approved().items()
+        for sentence in listed - set(flagged((REPO / name).read_text(encoding="utf-8")))
+    ]
+    assert not stale, (
+        "Remove these from tests/fixtures/approved-containment-wording.txt; the documents no longer say them:\n"
+        + "\n".join(stale)
+    )
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "Pass --sandbox for containment.",
-        "Run it with --sandbox.\nThat isolates the agent from your files.",
         "Contained Antigravity is a sandboxed plugin for agy.",
-        "In host mode, read-only jobs are enforced by sandbox-exec.",
-        "The container has no network, so a prompt injection cannot send anything out.",
-        "agy reviews code. The container cannot reach the internet.",
-        "The container can't reach the internet.",
-        "The container runs without network access.",
-        "The network is blocked inside the container.",
         "The container has no network, so a prompt injection can't send anything out.",
-        "The container can't reach the internet, so it can't leak your code.",
-        "In host mode, tasks are read-only. The OS enforces this.",
+        "The container runs offline.",
+        "In host mode, read-only jobs are enforced by sandbox-exec.",
+        "- **The container cannot reach the internet.** It needs no proxy.",
     ],
 )
-def test_overclaims_are_caught(text):
-    assert overclaims(text)
+def test_topic_listedare_flagged(text):
+    assert flagged(text)
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "agy's --sandbox flag does not contain the agent.",
-        "Pass --sandbox inside the container.",
-        "Host read-only enforcement is hook-based rather than an operating-system guarantee.",
-        "In host mode, the hook enforces read-only access. macOS also runs agy under sandbox-exec.",
-        "This controls agy's tools, not the network: in a container agy may still run curl.",
-        "The container has no network restrictions.",
-        "The container runs without network restrictions.",
-        "The container cannot run without network access.",
-        "Container isolation does not mean the container has no network.",
-        "Isolation is optional.\nThe container is the boundary.",
-        "Run agy with --sandbox.\n\nContainment comes from the container.",
-    ],
-)
-def test_accurate_statements_pass(text):
-    assert overclaims(text) == []
+def test_bold_lead_in_and_list_items_split_into_sentences():
+    text = "- **The container runs offline.** It needs no proxy.\n- Host jobs use a hook."
+    assert sentences(text) == [
+        "- **The container runs offline.**",
+        "It needs no proxy.",
+        "- Host jobs use a hook.",
+    ]
