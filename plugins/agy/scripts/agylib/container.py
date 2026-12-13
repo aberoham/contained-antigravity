@@ -790,7 +790,10 @@ def _refresh(host_version: tuple[int, ...] | None) -> None:
     if signin_source() is None or not (daemon_reachable() and image_present() and image_user_matches(image_user())):
         return
     current = image_version()
-    if (current is not None and current >= wanted) or not state_mountable():
+    # An unreadable version (a slow start, a busy daemon) is not a reason to
+    # download agy again; unavailable_reason() asks once more and refuses an
+    # image whose version it still cannot read.
+    if current is None or current >= wanted or not state_mountable():
         return
     with _refresh_lock(max(0.0, _remaining())) as held:
         if not held:
@@ -800,7 +803,7 @@ def _refresh(host_version: tuple[int, ...] | None) -> None:
             return
         # Another job may have refreshed the image while this one waited.
         current = image_version(fresh=True)
-        if (current is not None and current >= wanted) or _tried_recently(read_json(refresh_record()), wanted, current):
+        if current is None or current >= wanted or _tried_recently(read_json(refresh_record()), wanted, current):
             return
         _refresh_locked(current, wanted)
 
@@ -944,7 +947,7 @@ def unavailable_reason(status: dict[str, object] | None = None) -> str | None:
             f"{os.getuid()}:{os.getgid()}; rebuild it with containers/build.sh"
         )
     if status["image_version_problem"]:
-        if status["image_base_state"] == "present":
+        if status["image_base_state"] == "present" and status["image_agy_version"]:
             return (
                 f"image {status['image']}: {status['image_version_problem']}. Container jobs update agy in the "
                 "image when they start and print a note when that fails; or run containers/build.sh"

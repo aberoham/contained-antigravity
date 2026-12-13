@@ -63,7 +63,8 @@ def test_jobs_check_the_version_of_the_selected_runtime(contained, version):
     assert "1.5.28" in report["container_unavailable"] and "build.sh" in report["container_unavailable"]
     refused = contained.run("review", "--isolation", "container", check=False, FAKE_DOCKER_BUILD_FAILS="1", **env)
     assert refused.returncode == 17 and "1.5.28" in refused.stderr
-    assert "could not update agy in the image: ERROR: failed to solve" in refused.stderr
+    if version != "unknown":  # an unreadable version is never rebuilt
+        assert "could not update agy in the image: ERROR: failed to solve" in refused.stderr
     refused = contained.run("review", "--isolation", "host", check=False, FAKE_HOST_VERSION=version)
     assert refused.returncode == 13 and "agy update" in refused.stderr
     assert contained.jobs() == []
@@ -1088,3 +1089,9 @@ def test_a_build_that_overruns_its_time_reports_the_timeout(fake_docker_env, mon
     monkeypatch.setattr(container.subprocess, "run", slow)
     problem = container._run_build("FROM x\n", Path("/nonexistent/iid"), False, 30)
     assert problem == f"{container.BUILD_TIMED_OUT} 30 seconds"
+
+
+def test_an_unreadable_image_version_never_starts_a_build(contained):
+    refused = contained.run("review", "--isolation", "container", check=False, FAKE_IMAGE_VERSION="unknown")
+    assert refused.returncode == 17 and "could not verify the agy version" in refused.stderr
+    assert _builds(contained) == []
