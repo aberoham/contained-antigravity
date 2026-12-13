@@ -8,7 +8,7 @@ allowed-tools: Read, Glob, Grep, Bash(python3:*), Bash(git:*), AskUserQuestion
 
 Run an agy review through the agy companion.
 
-Replace `<your model ID>` with the Claude model ID you are running as, such as `claude-opus-5-5`. The companion uses it to pick the matching Gemini model when the arguments have no `--model`. Never add `--model xhigh` on your own (`xhigh` fails on Neon and is absent on Hydrogen on Gemini Enterprise).
+Replace `<your model ID>` with the Claude model ID you are running as, such as `claude-opus-5-5`. The companion uses it to pick the matching Gemini model when the arguments have no `--model`. Never add `--model xhigh` on your own (`xhigh` makes Neon turns slower and costlier, and Hydrogen has no `xhigh` on Gemini Enterprise).
 
 Raw slash-command arguments:
 `$ARGUMENTS`

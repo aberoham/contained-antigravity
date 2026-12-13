@@ -15,7 +15,7 @@ Helpers, all through `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py"`:
 - `review [--base <ref>] [--head <ref>] [--scope auto|working-tree|branch] [--isolation container|host] [--read-dir <directory>] [--web] [--model <level|family|family-level|model ID>] [--instructions-file <path>] ["<instructions>"]`
 - `adversarial-review` with the same flags and instructions as `review`
 
-`--caller-model "<Claude model ID>"` is accepted by all three; pass it on, quoted, when the request carries it. IDs such as `claude-opus-5-5[1m]` contain brackets that zsh would otherwise expand. Never choose `--model xhigh` on your own (`xhigh` fails on Neon and is absent on Hydrogen on Gemini Enterprise).
+`--caller-model "<Claude model ID>"` is accepted by all three; pass it on, quoted, when the request carries it. IDs such as `claude-opus-5-5[1m]` contain brackets that zsh would otherwise expand. Never choose `--model xhigh` on your own (`xhigh` makes Neon turns slower and costlier, and Hydrogen has no `xhigh` on Gemini Enterprise).
 
 Rules:
 

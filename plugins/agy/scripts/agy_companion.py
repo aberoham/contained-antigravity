@@ -210,6 +210,26 @@ def _merge_read_dirs(stored: list[str], raw_dirs: list[str] | None, in_container
     return merged, dropped
 
 
+def _usable_model(model: str | None) -> str | None:
+    reason = agybin.retired_model(model)
+    if reason:
+        raise UsageError(f"{reason}.")
+    return model
+
+
+def _check_resume_model(job_model: str | None, raw_model: str | None) -> None:
+    """Refuse a resume that would stay on, or quietly leave, a retired model.
+
+    A job that ran on a model since retired continues only when --model names
+    a replacement family or ID; a bare level would otherwise keep the retired
+    family or fall back to Neon without the user choosing it.
+    """
+    if agybin.retired_model(job_model) and (not raw_model or raw_model.lower() in agybin.LEVELS):
+        _usable_model(job_model)
+    if raw_model and raw_model.lower() not in agybin.LEVELS:
+        _usable_model(agybin.resolve_model(raw_model))
+
+
 # setup ------------------------------------------------------------------------
 
 
@@ -244,9 +264,11 @@ def setup_report() -> dict[str, Any]:
     elif report["isolation"] == "host" and (reason := agybin.version_problem(version)):
         problems.append(f"{reason}; run `agy update`.")
     if binary and signed_in is False:
-        problems.append("agy is not signed in. Run `agy` once in a terminal and sign in.")
+        problems.append("agy is not signed in. Run `agy login` in a terminal.")
     elif binary and signed_in is None:
         problems.append(f"Could not confirm agy's sign-in: {detail.rstrip('.')}.")
+    if retired := agybin.retired_model(report["default_model"]):
+        problems.append(f"agy's default model is {report['default_model']}. {retired}, or change agy's default model.")
     if binary and not report["gcp_project"]:
         problems.append("agy has no Google Cloud project set; choose one when you sign in.")
     report["ready"] = not problems
@@ -321,12 +343,15 @@ def start_job(
     job_id = new_job_id(kind)
     job_dir = store.jobs / job_id
     worktree = store.dir / "worktrees" / job_id
+    model = _usable_model(
+        agybin.resolve_model(args.model, caller=args.caller_model, settings=model_settings(isolation))
+    )
     record: dict[str, Any] = {
         "id": job_id,
         "kind": kind,
         "status": "queued",
         "phase": "starting",
-        "model": agybin.resolve_model(args.model, caller=args.caller_model, settings=model_settings(isolation)),
+        "model": model,
         "mode": None if (kind == "task" and not writable) else KIND_MODES[kind],
         "writable": writable,
         "worktree": str(worktree),
@@ -391,6 +416,10 @@ def choose_isolation(args: argparse.Namespace) -> str:
     chosen = getattr(args, "chosen_isolation", None)
     if chosen:
         return chosen
+    # Every fresh job chooses its isolation first, so an explicit --model is
+    # checked here, before any docker or agy process starts. A default from
+    # agy's settings depends on the isolation and is checked in start_job.
+    _usable_model(agybin.resolve_model(getattr(args, "model", None), caller=getattr(args, "caller_model", None)))
     wanted = getattr(args, "isolation", None) or "auto"
     if wanted == "host":
         chosen = "host"
@@ -677,6 +706,7 @@ def continue_job(
     current_iso = job.get("isolation") or "host"
     if wanted_iso != "auto" and wanted_iso != current_iso:
         raise UsageError(f"Job {job_id} uses {current_iso} isolation; start a new job to use {wanted_iso}.")
+    _check_resume_model(job.get("model"), getattr(args, "model", None))
     binary = Path(job["agy_bin"])
     if current_iso == "host":
         binary = agybin.find_agy() or binary
@@ -715,6 +745,7 @@ def continue_job(
                 "pending_approval_wait_s": round(time.time() - finished.timestamp(), 1) if finished else None,
             }
         )
+        job_model = record.get("model")
         if getattr(args, "model", None):
             record["model"] = agybin.resolve_model(
                 args.model,
@@ -722,6 +753,9 @@ def continue_job(
                 settings=model_settings(current_iso),
                 current=record.get("model"),
             )
+        _check_resume_model(job_model, getattr(args, "model", None))
+        # A job without a recorded model runs on agy's current default, which may since have become a retired one.
+        _usable_model(record.get("model") or agybin.settings_model(model_settings(current_iso)))
         if read_only is not None:
             record["read_only_round"] = read_only
         if getattr(args, "web", False):

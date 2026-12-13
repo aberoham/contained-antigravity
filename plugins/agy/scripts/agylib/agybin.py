@@ -31,7 +31,13 @@ GEMINI_GENERATION = "gemini-4"
 LEVELS = ("low", "medium", "high", "xhigh")
 # Google's default thinking level for each Gemini 4 family, used when
 # `--model` names a family without a level. Any other family gets medium.
-FAMILY_LEVELS = {"neon": "high", "hydrogen": "high", "argon": "medium", "carbon": "medium"}
+FAMILY_LEVELS = {"neon": "high", "hydrogen": "high", "carbon": "medium"}
+# Google deprecated Gemini 4 Argon and routes requests for it to Carbon, at
+# Carbon's rates, from 15 December 2026 (aistudio.google.com/docs/deprecations).
+# Carbon is the slowest family, so a job is refused rather than quietly run there.
+RETIRED_FAMILIES = {
+    "argon": "Gemini 4 Argon is retired: from 15 December 2026 Google runs requests for it on Gemini 4 Carbon",
+}
 DEFAULT_LEVEL = "medium"
 # Antigravity's default family for new users, used when a bare level such as
 # `--model high` has no model with a level to take its family from.
@@ -156,6 +162,15 @@ def resolve_model(
         family, level = shorthand.groups()
         return f"{GEMINI_GENERATION}-{family}-{level or FAMILY_LEVELS.get(family, DEFAULT_LEVEL)}"
     return name
+
+
+def retired_model(model: str | None) -> str | None:
+    """Why a resolved model ID may not be used, or None when it may."""
+    for family, reason in RETIRED_FAMILIES.items():
+        prefix = f"{GEMINI_GENERATION}-{family}"
+        if model and (model.lower() == prefix or model.lower().startswith(f"{prefix}-")):
+            return f"{reason}. Use --model neon for speed or --model carbon for the hardest work"
+    return None
 
 
 def build_command(

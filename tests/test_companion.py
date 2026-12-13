@@ -358,7 +358,7 @@ def test_setup_reports_signed_out_when_agy_asks_for_a_sign_in(companion):
     report = json.loads(proc.stdout)
     assert report["signed_in"] is False
     assert report["ready"] is False
-    assert any("not signed in" in p for p in report["problems"])
+    assert any("not signed in" in p and "`agy login`" in p for p in report["problems"])
 
 
 def test_sign_in_check_is_unknown_when_agy_lists_nothing(tmp_path):

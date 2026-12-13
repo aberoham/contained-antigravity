@@ -8,7 +8,7 @@ See [CHANGELOG.md](CHANGELOG.md) for notable changes and upgrade notes.
 
 - **Python 3.9+** and **git**
 - **agy 1.5.28+** on `PATH` or set via `AGY_BIN`
-- A working metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see the [Gemini Enterprise guide](plugins/agy/docs/gemini-enterprise.md)). Run `agy` in a terminal to sign in to your Google Cloud project, then verify with `agy models`.
+- A working metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see the [Gemini Enterprise guide](plugins/agy/docs/gemini-enterprise.md)). Run `agy login` in a terminal to sign in to your Google Cloud project, then verify with `agy models`.
 - **Docker or Colima** (optional) for container isolation. Build the image once from your checkout with `./containers/build.sh`. If your network intercepts TLS, put its root certificates in `containers/certs/` as PEM-format `.crt` files before building. If that directory has none, the script copies `.crt` files directly inside `~/.docker/certs.d`, but not from subfolders. To change them later, replace the files in `containers/certs/` and rebuild. Without a usable container runtime, jobs default to host isolation. Passing `--isolation container` requires Docker and fails if it is unavailable. On Linux hosts using a system keyring for `agy`, run `./containers/signin.sh` from the clone to create a container-only sign-in.
 
 ## Setup prompt
@@ -136,9 +136,10 @@ your request:
   Claude model you are running (see the table below). If it cannot tell, it
   uses the model set in agy itself, and with none set agy picks. A resumed
   job keeps its model. A Gemini 4 family on its own gets Google's default
-  level for it (High for Neon and Hydrogen, Medium for Argon and Carbon);
-  any other name gets Medium. A level on its own keeps the family of that
-  model, or uses Neon.
+  level for it (High for Neon and Hydrogen, Medium for Carbon); any other
+  name gets Medium. A level on its own keeps the family of that model, or
+  uses Neon. Gemini 4 Argon is retired, so the plugin refuses it (see
+  below).
 - `--background` returns at once. Check on the job with `/agy:status`.
 - `--isolation container|host` overrides the isolation that `/agy:setup`
   reported.
@@ -168,12 +169,19 @@ and do not show an order.
 | Model | Google's description | Thinking levels (Google's default in bold) |
 | --- | --- | --- |
 | Neon | Complex coding, analytical reasoning and production enterprise workflows; frontier reasoning at speed | Low, Medium, **High**, XHigh |
-| Hydrogen | Google's default general-purpose model, for speed and everyday work: coding, tool-using agents, parallel subagents | Low, Medium, **High**, XHigh |
-| Argon | An efficient reasoning model: Gemini 4 intelligence with faster responses and fewer tokens per turn than Carbon | Low, **Medium**, High |
+| Hydrogen | A general-purpose model for speed and everyday work: coding, tool-using agents, parallel subagents | Low, Medium, **High**, XHigh |
 | Carbon | Google's strongest reasoning model, for the hardest long-running work: architecture, root-cause debugging, security audits. It spends more thinking per turn | Low, **Medium**, High |
 
-On a Gemini Enterprise seat on 20 November 2026, `agy models` listed no
-XHigh for Hydrogen, and Neon XHigh failed with `INVALID_ARGUMENT`.
+`agy models` lists XHigh as "Extra High". On a Gemini Enterprise seat on
+13 December 2026, with agy 1.5.30, Neon XHigh answered, and `agy models`
+listed no XHigh for Hydrogen.
+
+**Gemini 4 Argon is retired.** Google deprecated it, and from 15 December
+2026 runs requests for it on Gemini 4 Carbon at Carbon's prices
+(https://aistudio.google.com/docs/deprecations). Carbon is the slowest
+model here, so the plugin refuses `--model argon` and any `gemini-4-argon`
+ID instead of letting a quick job run there. Use Neon for speed, as Google
+recommends, or Carbon for the hardest work.
 
 **The plugin's defaults.** Without `--model`, a new job maps the calling
 Claude model to a Gemini model at Google's default level: Haiku and Sonnet
@@ -186,7 +194,6 @@ claim by Google or Anthropic.
 | Hydrogen | Sonnet 5.5 | Index 51 at High. Sonnet scores 42 at high, 50 at XHigh. | about 1 min at Medium, 2 at High | Quick second opinions and most reviews |
 | Neon | Opus 5.5 | Index 55 at Medium, 60 at High. Opus scores 52 at high, 57 at XHigh. | about 2 min at Medium, 5 at High | Reviews where depth matters more than waiting |
 | Carbon | Between Opus 5.5 and Fable 5.2 | Index 60 at High; Fable scores 62 at High and XHigh. | median 5 to 10 min, longest 13 min 20 s | Hard, long-running tasks in the background |
-| Argon | Opus 5.5 at medium | Index 48 at Medium, 50 at High; Opus scores 48 at medium. | about 1 min at Medium, 5 at High | Quick answers at lower token cost |
 
 - Hydrogen High scores 51 on the index, against 36 for Haiku 5.5 at Max.
 - No Gemini 4 model reaches Fable 5.2 at Max (65).
@@ -195,11 +202,9 @@ claim by Google or Anthropic.
   measure speed only, not review quality; the detail is in
   [NOTES.md](NOTES.md).
 
-**Carbon and Argon are opt-in.** Google reserves Carbon for the hardest
-work, and it is the slowest model here. Use `--model carbon` with
-`--background` when a hard task is worth a wait of ten minutes or more.
-Argon scores below Neon and Hydrogen at their default levels; use
-`--model argon` when speed and token cost matter more.
+**Carbon is opt-in.** Google reserves Carbon for the hardest work, and it
+is the slowest model here. Use `--model carbon` with `--background` when a
+hard task is worth a wait of ten minutes or more.
 
 **Long turns.** agy 1.5.10 raised its stream idle timeout from 5 to 10
 minutes, and agy 1.5.26 restored it to 5 minutes so turns do not stall behind
@@ -207,7 +212,7 @@ minutes, and agy 1.5.26 restored it to 5 minutes so turns do not stall behind
 progress, just over agy's 300. The plugin requires agy 1.5.28 or later (for the
 5-minute timeout, PreToolUse deny fixes, atomic token writes and fast-fail quota
 handling). A turn that stays silent longer
-is cancelled and retried, and Carbon and Argon still stall at times (agy issue
+is cancelled and retried, and Carbon still stalls at times (agy issue
 [1402](https://github.com/google-antigravity/antigravity-cli/issues/1402)).
 
 Sources:

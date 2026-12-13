@@ -38,7 +38,7 @@ Never put secrets, API keys, tokens or credentials in `material.md`; everything 
 
 ## 2. Pick the Gemini 4 model
 
-- If the user passed `--model`, keep their value unchanged. Never choose `xhigh` on your own: it fails with `INVALID_ARGUMENT` on Neon and is absent on Hydrogen on Gemini Enterprise seats.
+- If the user passed `--model`, keep their value unchanged. Never choose `xhigh` on your own: it makes Neon turns slower and costlier, and Hydrogen has no `xhigh` on Gemini Enterprise seats.
 - Otherwise pass `--model neon` (`gemini-4-neon-high`). Without `--model`, Sonnet and Haiku callers map to `gemini-4-hydrogen-high`, which is tuned for fast tool loops rather than prose register; Neon has stronger editorial restraint, sentence rhythm and instruction adherence.
 - For a short, low-latency rewrite (a brief issue comment or chat reply), `--model neon-medium` halves turnaround time.
 - For a complex architectural write-up, postmortem or sensitive stakeholder message where deeper synthesis justifies waiting several minutes, use `--model carbon` (`gemini-4-carbon-medium`).
