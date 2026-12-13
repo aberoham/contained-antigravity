@@ -65,33 +65,6 @@ codex plugin add agy@contained-antigravity
 
 Open a new thread in your target repository and ask, `"Use agy to review this branch against main"`. Codex invokes the `agy:agy-review` skill and prompts for shell approval as usual. Use the full job ID for status, results, or cancellation. Jobs continue after thread closure, store state in `~/.cache/agy-codex/state`, and accept `--isolation container`.
 
-## Migrating from `agy-cc`
-
-Run this once if you previously installed from the bundled `agy-cc` marketplace. Skip this section for fresh installs or unrelated external marketplaces (which keep their own ID).
-
-Codex reads the new catalog name when its marketplace refreshes and then cannot find `agy@agy-cc`, so Codex installs must migrate. Claude Code keeps the name it recorded when you added the marketplace, so an existing `agy@agy-cc` install keeps updating. There, migrating is optional, and the new install does not see the old install's jobs.
-
-1. Finish any active jobs. In Claude Code, resolve any `needs-approval` jobs, apply any patches you want to keep with `/agy:apply`, and save needed results before uninstalling `agy@agy-cc`.
-2. Remove the old plugin and marketplace entry for your client.
-
-   **Claude Code (terminal)**
-
-   ```bash
-   claude plugin uninstall agy@agy-cc --keep-data
-   claude plugin marketplace remove agy-cc
-   ```
-   `--keep-data` preserves persistent data under the old plugin ID. Reinstalling does not transfer it to `agy@contained-antigravity`.
-
-   **Codex**
-
-   ```bash
-   codex plugin remove agy@agy-cc
-   codex plugin marketplace remove agy-cc
-   ```
-
-3. Follow the install steps above to add `aberoham/contained-antigravity` and install `agy@contained-antigravity`.
-4. Update any team configs that reference `agy-cc` or `agy@agy-cc`.
-
 ## Use
 
 **Claude Code:** use the slash commands below.
@@ -299,3 +272,30 @@ is signed in. It checks the companion's commands against the real agy.
 
 Apache License 2.0. See [NOTICE](NOTICE) for the parts adapted from OpenAI's
 codex-plugin-cc.
+
+## Migrating from `agy-cc`
+
+Run this once if you previously installed from the bundled `agy-cc` marketplace. Skip this section for fresh installs or unrelated external marketplaces (which keep their own ID).
+
+Codex reads the new catalog name when its marketplace refreshes and then cannot find `agy@agy-cc`, so Codex installs must migrate. Claude Code keeps the name it recorded when you added the marketplace, so an existing `agy@agy-cc` install keeps updating. There, migrating is optional, and the new install does not see the old install's jobs.
+
+1. Finish any active jobs. In Claude Code, resolve any `needs-approval` jobs, apply any patches you want to keep with `/agy:apply`, and save needed results before uninstalling `agy@agy-cc`.
+2. Remove the old plugin and marketplace entry for your client.
+
+   **Claude Code (terminal)**
+
+   ```bash
+   claude plugin uninstall agy@agy-cc --keep-data
+   claude plugin marketplace remove agy-cc
+   ```
+   `--keep-data` preserves persistent data under the old plugin ID. Reinstalling does not transfer it to `agy@contained-antigravity`.
+
+   **Codex**
+
+   ```bash
+   codex plugin remove agy@agy-cc
+   codex plugin marketplace remove agy-cc
+   ```
+
+3. Follow the install steps above to add `aberoham/contained-antigravity` and install `agy@contained-antigravity`.
+4. Update any team configs that reference `agy-cc` or `agy@agy-cc`.
