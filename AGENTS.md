@@ -65,6 +65,12 @@ Whenever changing flags, prompts, permissions, mounts or result rendering for `t
 
 For container mounts (`--read-dir`), `_resolve_read_dirs()` verifies that each directory exists and `container.overlaps_protected()` refuses paths overlapping the configured sign-in directories (`~/.gemini/antigravity-cli`, `~/.gemini/agy-container-home` or `AGY_CONTAINER_HOME`) or plugin state directory (`state_root()`), including parent directories such as `~` or `~/.claude`. Under Colima's default macOS configuration, only `$HOME` is shared into the virtual machine, so container-mounted directories must sit under `$HOME` rather than `/tmp` or `/var/folders`.
 
+## Container image and agy updates
+
+- `containers/Dockerfile` builds only the base image (certificates, uv, the user), tagged by `container.base_image_name()` as the image's tag plus `-base`. The agy layer has one definition, `AGY_LAYER` in `agylib/container.py`, which `containers/build.sh` (through `build_cli()`) and job starts both use. Installed plugins ship only `plugins/agy/`, so nothing at job time may read `containers/`.
+- `container.refresh_image()` runs only from `refresh_container_image()` in the two job-start paths (`choose_isolation()` for fresh jobs, `continue_job()` for follow-ups and approval resumes), never from `report()`, `unavailable_reason()` or `/agy:setup`. It never fails a job; `unavailable_reason()` still refuses an image below `MIN_VERSION`.
+- A new image is tagged only after its agy runs and meets `MIN_VERSION`. Only a successful build that leaves the image short of the host's version (or a missing base) is remembered and skipped for `RETRY_SECONDS`; a failed build, or an image below the minimum, is retried by the next job.
+
 ## Claude Code command, agent and prompt rules
 
 - **`allowed-tools` in `commands/*.md` pre-approves matching calls for the turn.** Listing bare `Bash` or `Bash(python3:*)` in commands that handle `needs-approval` queues (`resume.md`, `rescue.md`) pre-approves queued repository commands such as `python3 -m unittest` without prompting the operator. Keep `allowed-tools` narrow (`Read, Write`, or `Bash(git show:*)` for ref verification) where queued commands may be inspected or run.

@@ -1,14 +1,20 @@
-# The image the plugin runs agy in. The companion mounts the job's working
-# copy, one job subdirectory, the plugin files and the container home at their
-# host paths and sets HOME to that container home. Build context: this
-# directory. certs/ holds the TLS interception roots (git-ignored); copy them
-# from ~/.docker/certs.d/ before building.
+# The base of the image the plugin runs agy in: everything except agy. The
+# companion mounts the job's working copy, one job subdirectory, the plugin
+# files and the container home at their host paths and sets HOME to that
+# container home. Build context: this directory. certs/ holds the TLS
+# interception roots (git-ignored); copy them from ~/.docker/certs.d/ before
+# building.
 #
-# Build with containers/build.sh. It passes the host user's ids, so files the
-# image creates and files on the bind mounts share an owner without any chown
-# at start, and deletes the untagged images earlier builds left behind (the
-# label below marks them). /agy:setup checks the image's user against yours
-# before a job starts.
+# Build with containers/build.sh. It tags this image as the job image's name
+# with -base appended to the tag (agy-sandbox:experiment-base), then adds the
+# agy layer that plugins/agy/scripts/agylib/container.py defines (AGY_LAYER).
+# Google releases agy most days, so a container job rebuilds only that layer
+# when the image's agy is older than the host's; this base is not rebuilt.
+# build.sh passes the host user's ids, so files the image creates and files
+# on the bind mounts share an owner without any chown at start, and deletes
+# the untagged images earlier builds left behind (the label below marks
+# them). /agy:setup checks the image's user against yours before a job
+# starts.
 FROM debian:bookworm-slim
 LABEL contained-antigravity.image=sandbox
 
@@ -39,19 +45,7 @@ ARG GID=20
 RUN (getent group "${GID}" || groupadd -g "${GID}" agent) \
     && useradd -m -u "${UID}" -g "${GID}" -s /bin/bash agent
 
-# Google's installer checks the SHA-512 from its manifest. Assert the binary
-# exists in the same layer, because a failed download can still exit 0.
-ARG AGY_MIN_VERSION
-RUN : "${AGY_MIN_VERSION:?build with containers/build.sh}" \
-    && curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/install.sh \
-    && bash /tmp/install.sh --dir /opt/agy/bin \
-    && installed="$(/opt/agy/bin/agy --version)" \
-    && version="$(echo "${installed}" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1)" \
-    && test -n "${version}" && dpkg --compare-versions "${version}" ge "${AGY_MIN_VERSION}" \
-    && rm /tmp/install.sh
-ENV PATH=/opt/agy/bin:${PATH}
-
 # Numeric, so `docker image inspect --format '{{.Config.User}}'` can be
-# compared with the host user before a job starts.
+# compared with the host user before a job starts. The agy layer switches to
+# root to install agy and back to this user.
 USER ${UID}:${GID}
-ENTRYPOINT ["agy"]
