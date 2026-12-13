@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 - Container jobs keep agy in the image up to date. When a job starts or resumes in a container and the image's agy is older than the host's (or the plugin's minimum), the companion rebuilds only the image's agy layer from Google's latest release, which takes about 15 seconds, then runs the job. A failed update leaves the image in place, the job runs on it if it still meets the minimum, and the next job tries again. When Google's latest Linux release is still older than the host's agy, jobs wait an hour before trying again unless the host's agy changes. Each update removes the image and build cache the previous agy layer left. `/agy:setup` shows the image's agy version and never builds, and a foreground job's `--wait-seconds` now counts from the moment the command starts, so an update does not extend it.
 - **Breaking:** `containers/build.sh` now builds a base image without agy, tagged as the image name with `-base` appended to the tag (`agy-sandbox:experiment-base`), then adds the agy layer the plugin defines. Images built by earlier versions have no base image, so they cannot be updated automatically until you run `containers/build.sh` once; until then jobs print a note and run on the existing image.
 
+### Security
+
+- The container image copies uv from Astral's uv image pinned by digest (uv 0.13.13), so Docker verifies it, in place of running uv's install script unverified. Dependabot proposes updates to the pin.
+
 ## 0.7.1 (2026-12-13)
 
 ### Fixed

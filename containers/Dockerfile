@@ -15,6 +15,13 @@
 # the untagged images earlier builds left behind (the label below marks
 # them). /agy:setup checks the image's user against yours before a job
 # starts.
+
+# uv for Python repositories: agy runs their tests with `uv run`. The stage is
+# pinned by digest, so Docker checks every byte it pulls against that hash
+# rather than running an unverified install script. Dependabot proposes
+# updates (.github/dependabot.yml).
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+
 FROM debian:bookworm-slim
 LABEL contained-antigravity.image=sandbox
 
@@ -29,14 +36,10 @@ ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     UV_SYSTEM_CERTS=1 \
     UV_LINK_MODE=copy \
     PYTHONDONTWRITEBYTECODE=1
-# uv for Python repositories: agy runs their tests with `uv run`. Its
-# installer is a `curl | sh`, so the binary is asserted in the same layer.
 # UV_SYSTEM_CERTS makes uv trust the interception roots above; the copy link
 # mode avoids hard-link failures between the cache and a bind mount.
-RUN curl -LsSf https://astral.sh/uv/install.sh -o /tmp/uv-install.sh \
-    && env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh /tmp/uv-install.sh \
-    && test -x /usr/local/bin/uv \
-    && rm /tmp/uv-install.sh
+COPY --from=uv /uv /uvx /usr/local/bin/
+RUN uv --version
 
 # The group id may already exist in the base image (macOS staff is 20, which
 # Debian gives to dialout); the agent user then simply shares it.

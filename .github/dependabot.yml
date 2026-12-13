@@ -11,6 +11,14 @@ updates:
       github-actions:
         patterns: ["*"]
 
+  # The uv image the container's base copies uv from, pinned by digest.
+  - package-ecosystem: docker
+    directory: /containers
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
   # The development tools in pyproject.toml's dev group and uv.lock. The
   # plugin itself has no dependencies. pytest is pinned twice, by Python
   # version, and Dependabot would move the Python 3.9 pin to pytest 9, which

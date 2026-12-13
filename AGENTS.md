@@ -12,7 +12,7 @@ Repository guidance for coding and review agents working on `contained-antigravi
 
 ## Development setup and checks
 
-Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the GitHub Actions, which the workflow pins to full commit hashes. Do not pin a tool version anywhere else.
+Development tool versions live in one place: the `dev` group in `pyproject.toml`, locked in `uv.lock`. CI, prek and the commands below all run those versions, and Dependabot proposes updates (with a seven-day cooldown) for them and for the GitHub Actions, which the workflow pins to full commit hashes. Do not pin a tool version anywhere else. The one exception is the uv inside the container image, which `containers/Dockerfile` pins by image digest and Dependabot updates.
 
 Set up once per clone:
 
