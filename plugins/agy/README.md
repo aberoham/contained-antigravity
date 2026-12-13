@@ -324,7 +324,10 @@ yuting0624/antigravity-for-claude-code.
 
 The class comes from agy's stderr, agy's own log and its error text, never
 from the model's reply. The quota class matches Google's `RESOURCE_EXHAUSTED`
-status and HTTP 429; neither has been seen from agy here yet.
+and `NON_RETRYABLE_QUOTA_EXCEEDED` statuses, HTTP 429, agy's 5-hour usage
+limit, and an exhausted prepaid balance or AI credits balance. The balance
+cases need funds or credits added before a resume can succeed; the others
+clear with time.
 
 ## Using a Gemini Enterprise licence
 
