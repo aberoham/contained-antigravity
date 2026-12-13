@@ -1,21 +1,17 @@
 name: CI
 
-# Documents that no check reads are skipped. The Markdown under
-# plugins/agy/{commands,agents,skills,codex-skills} and both LICENSE files and
-# plugins/agy/NOTICE are tested, so they still run CI.
+# Documents that no check reads are skipped. Both READMEs, AGENTS.md, the
+# Markdown under plugins/agy/, both LICENSE files and plugins/agy/NOTICE are
+# tested, so they still run CI.
 on:
   pull_request:
     paths-ignore:
-      - README.md
-      - plugins/agy/README.md
       - CHANGELOG.md
       - NOTES.md
       - NOTICE
   push:
     branches: [main]
     paths-ignore:
-      - README.md
-      - plugins/agy/README.md
       - CHANGELOG.md
       - NOTES.md
       - NOTICE

@@ -193,6 +193,10 @@ def build_command(
         str(log_file),
         "--print-timeout",
         "0s",
+        # A follow-up sends the caller's text as the whole message, and agy
+        # expands a leading /command or skill name even in stream-json input:
+        # "/clear ..." ends the run with an error instead of reaching the model.
+        "--disable-slash-commands",
     ]
     if mode:
         args += ["--mode", mode]

@@ -331,6 +331,16 @@ def test_licence_error_from_an_earlier_round_is_not_reused(companion):
     assert "not signed in" in job["error"]
 
 
+def test_follow_up_starting_with_a_slash_reaches_the_model(companion):
+    companion.run("task", NO_SANDBOX, "fix it", scenario="reply")
+    companion.run("task", NO_SANDBOX, "--resume-last", "/clear the cache, then rerun", scenario="reply")
+    job = companion.job()
+    assert job["status"] == "completed", job.get("error")
+    follow_up = companion.agy_calls()[-1]
+    assert "--disable-slash-commands" in follow_up["argv"]
+    assert json.loads(follow_up["stdin"])["message"]["content"].startswith("/clear")
+
+
 def test_sign_in_error_from_an_earlier_round_is_not_reused(companion):
     companion.run("task", NO_SANDBOX, "fix it", scenario="auth")
     companion.run("task", NO_SANDBOX, "--resume-last", "try again", scenario="review-error-with-response")

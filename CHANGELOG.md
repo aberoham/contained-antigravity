@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.7.1 (2026-12-13)
+
+### Fixed
+
+- Passed `--disable-slash-commands` to agy on every run. agy expands a leading slash command even in the stream-json input the plugin sends, so a `task --resume-last` follow-up such as "/clear the cache, then rerun" failed before reaching the model; it now arrives as text. It also stops a skill name at the start of a message from expanding into one of agy's skills.
+
+### Tests
+
+- Added a check on containment wording: any sentence in the READMEs, `AGENTS.md` or the plugin's Markdown that mentions agy's `--sandbox` flag, "sandboxed", the container and the network, or host read-only jobs and the operating system must be in `tests/fixtures/approved-containment-wording.txt`, so a new or edited claim fails until someone checks it against the code. The idea comes from yuting0624/antigravity-for-claude-code.
+- CI now runs on pull requests that change only a README, because the check reads them.
+
 ## 0.7.0 (2026-12-13)
 
 ### Changed
