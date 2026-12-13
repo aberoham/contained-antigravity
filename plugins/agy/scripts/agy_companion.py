@@ -754,7 +754,8 @@ def continue_job(
                 current=record.get("model"),
             )
         _check_resume_model(job_model, getattr(args, "model", None))
-        _usable_model(record.get("model"))
+        # A job without a recorded model runs on agy's current default, which may since have become a retired one.
+        _usable_model(record.get("model") or agybin.settings_model(model_settings(current_iso)))
         if read_only is not None:
             record["read_only_round"] = read_only
         if getattr(args, "web", False):

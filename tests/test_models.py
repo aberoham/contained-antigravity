@@ -218,3 +218,14 @@ def test_setup_reports_a_retired_default_model(companion, tmp_path):
     report = json.loads(companion.run("setup", "--json").stdout)
     assert report["ready"] is False
     assert any("gemini-4-argon-medium" in p and "--model neon" in p for p in report["problems"])
+
+
+def test_a_job_without_a_model_is_refused_when_agy_now_defaults_to_argon(companion, tmp_path):
+    companion.run("task", "--no-os-sandbox", "do it", scenario="reply")
+    assert companion.job()["model"] is None
+    before = companion.job()
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.write_text(json.dumps({"model": "Gemini 4 Argon (Medium)"}))
+    refused = companion.run("task", "--no-os-sandbox", "--resume-last", "more", check=False)
+    assert refused.returncode == 2 and "Gemini 4 Argon is retired" in refused.stderr
+    assert companion.job() == before
