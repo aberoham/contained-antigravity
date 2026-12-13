@@ -171,3 +171,35 @@ def test_a_job_started_on_argon_must_change_model_to_resume(companion, repo, mon
     assert companion.job() == before
     companion.run("task", "--no-os-sandbox", "--resume-last", "--model", "neon", "more", scenario="reply")
     assert companion.job()["model"] == "gemini-4-neon-high"
+
+
+def test_an_explicit_argon_model_is_refused_before_agy_is_probed(companion):
+    # An agy too old to run would fail the version check; the model check comes first.
+    proc = companion.run(
+        "task", "--no-os-sandbox", "--model", "argon", "do it", check=False, FAKE_HOST_VERSION="1.5.20"
+    )
+    assert proc.returncode == 2 and "Gemini 4 Argon is retired" in proc.stderr
+    assert "1.5.20" not in proc.stderr
+
+
+def test_an_argon_job_needs_a_named_replacement_on_either_resume(companion, repo, tmp_path, monkeypatch):
+    from agylib import state
+
+    monkeypatch.setenv("AGY_COMPANION_STATE_DIR", companion.env["AGY_COMPANION_STATE_DIR"])
+    companion.run("task", "--no-os-sandbox", "--model", "neon", "fix the bug", scenario="task")
+    job = companion.job()
+    state.JobStore(repo).update(job["id"], lambda r: r.update({"model": "gemini-4-argon-medium"}))
+    before = companion.job()
+    results = tmp_path / "results.txt"
+    results.write_text("$ make test\nok\n")
+    for args in (
+        ("task", "--no-os-sandbox", "--resume-last", "--model", "low", "more"),
+        ("resume", job["id"], str(results), "--no-os-sandbox"),
+        ("resume", job["id"], str(results), "--no-os-sandbox", "--model", "high"),
+        ("resume", job["id"], str(results), "--no-os-sandbox", "--model", "argon"),
+    ):
+        refused = companion.run(*args, check=False, FAKE_HOST_VERSION="1.5.20")
+        assert refused.returncode == 2 and "Gemini 4 Argon is retired" in refused.stderr, args
+        assert companion.job() == before
+    companion.run("resume", job["id"], str(results), "--no-os-sandbox", "--model", "carbon", scenario="reply")
+    assert companion.job()["model"] == "gemini-4-carbon-medium"

@@ -217,6 +217,19 @@ def _usable_model(model: str | None) -> str | None:
     return model
 
 
+def _check_resume_model(job_model: str | None, raw_model: str | None) -> None:
+    """Refuse a resume that would stay on, or quietly leave, a retired model.
+
+    A job that ran on a model since retired continues only when --model names
+    a replacement family or ID; a bare level would otherwise keep the retired
+    family or fall back to Neon without the user choosing it.
+    """
+    if agybin.retired_model(job_model) and (not raw_model or raw_model.lower() in agybin.LEVELS):
+        _usable_model(job_model)
+    if raw_model and raw_model.lower() not in agybin.LEVELS:
+        _usable_model(agybin.resolve_model(raw_model))
+
+
 # setup ------------------------------------------------------------------------
 
 
@@ -251,7 +264,7 @@ def setup_report() -> dict[str, Any]:
     elif report["isolation"] == "host" and (reason := agybin.version_problem(version)):
         problems.append(f"{reason}; run `agy update`.")
     if binary and signed_in is False:
-        problems.append("agy is not signed in. Run `agy` once in a terminal and sign in.")
+        problems.append("agy is not signed in. Run `agy login` in a terminal.")
     elif binary and signed_in is None:
         problems.append(f"Could not confirm agy's sign-in: {detail.rstrip('.')}.")
     if binary and not report["gcp_project"]:
@@ -320,6 +333,9 @@ def start_job(
     if not binary:
         setup = "agy_codex.py setup" if getattr(args, "codex", False) else "/agy:setup"
         raise ClassifiedError("agy-missing", f"agy is not installed or not on PATH. Run {setup}.")
+    # An explicit --model is checked before any agy or docker process starts;
+    # a default from agy's settings is checked once isolation picks them.
+    _usable_model(agybin.resolve_model(args.model, caller=args.caller_model))
     root = gitctx.repo_root(os.getcwd())
     store = JobStore(root)
     isolation = choose_isolation(args)
@@ -687,6 +703,7 @@ def continue_job(
     current_iso = job.get("isolation") or "host"
     if wanted_iso != "auto" and wanted_iso != current_iso:
         raise UsageError(f"Job {job_id} uses {current_iso} isolation; start a new job to use {wanted_iso}.")
+    _check_resume_model(job.get("model"), getattr(args, "model", None))
     binary = Path(job["agy_bin"])
     if current_iso == "host":
         binary = agybin.find_agy() or binary
@@ -725,6 +742,7 @@ def continue_job(
                 "pending_approval_wait_s": round(time.time() - finished.timestamp(), 1) if finished else None,
             }
         )
+        job_model = record.get("model")
         if getattr(args, "model", None):
             record["model"] = agybin.resolve_model(
                 args.model,
@@ -732,7 +750,8 @@ def continue_job(
                 settings=model_settings(current_iso),
                 current=record.get("model"),
             )
-        _usable_model(record.get("model"))  # also stops a job that started on a model since retired
+        _check_resume_model(job_model, getattr(args, "model", None))
+        _usable_model(record.get("model"))
         if read_only is not None:
             record["read_only_round"] = read_only
         if getattr(args, "web", False):
