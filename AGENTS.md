@@ -69,7 +69,7 @@ For container mounts (`--read-dir`), `_resolve_read_dirs()` verifies that each d
 
 - `containers/Dockerfile` builds only the base image (certificates, uv, the user), tagged by `container.base_image_name()` as the image's tag plus `-base`. The agy layer has one definition, `AGY_LAYER` in `agylib/container.py`, which `containers/build.sh` (through `build_cli()`) and job starts both use. Installed plugins ship only `plugins/agy/`, so nothing at job time may read `containers/`.
 - `container.refresh_image()` runs only from `refresh_container_image()` in the two job-start paths (`choose_isolation()` for fresh jobs, `continue_job()` for follow-ups and approval resumes), never from `report()`, `unavailable_reason()` or `/agy:setup`. It never fails a job; `unavailable_reason()` still refuses an image below `MIN_VERSION`.
-- A new image is tagged only after its agy runs and meets `MIN_VERSION`. Only a successful build that leaves the image short of the host's version (or a missing base) is remembered and skipped for `RETRY_SECONDS`; a failed build, or an image below the minimum, is retried by the next job.
+- A new image is tagged only after its agy runs and meets `MIN_VERSION`. The whole refresh, the lock wait included, stays within `REFRESH_SECONDS`, because `--wait-seconds` counts from the command's start (`args.started`). Only a successful or timed-out build that leaves the image short of the host's version, or a base image docker confirms is missing, is remembered and skipped for `RETRY_SECONDS`; any other failure, and any image below the minimum, is retried by the next job. `image_version()` keeps only successful probes, and `main()` clears them per command.
 
 ## Claude Code command, agent and prompt rules
 

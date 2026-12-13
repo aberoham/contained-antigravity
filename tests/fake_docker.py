@@ -13,7 +13,9 @@ FAKE_DOCKER_STATE and gives the new image agy FAKE_DOCKER_BUILT_VERSION
 (default 1.5.40), or fails when FAKE_DOCKER_BUILD_FAILS is set; `docker tag`
 then makes the tagged name run that version, unless FAKE_DOCKER_TAG_FAILS is
 set. FAKE_DOCKER_NO_BASE makes the
-base image (a tag ending in -base) missing.
+base image (a tag ending in -base) missing, FAKE_DOCKER_BASE_INSPECT_FAILS
+makes inspecting it fail for another reason, and FAKE_DOCKER_BASE_USER sets
+its USER.
 """
 
 from __future__ import annotations
@@ -128,9 +130,16 @@ def main() -> int:
         print("29.0.0")
         return 0
     if argv[:2] == ["image", "inspect"]:
-        if argv[-1].endswith("-base") and os.environ.get("FAKE_DOCKER_NO_BASE"):
-            sys.stderr.write(f"Error response from daemon: No such image: {argv[-1]}\n")
-            return 1
+        if argv[-1].endswith("-base"):
+            if os.environ.get("FAKE_DOCKER_NO_BASE"):
+                sys.stderr.write(f"Error response from daemon: No such image: {argv[-1]}\n")
+                return 1
+            if os.environ.get("FAKE_DOCKER_BASE_INSPECT_FAILS"):
+                sys.stderr.write("error during connect: context deadline exceeded\n")
+                return 1
+            if "{{.Config.User}}" in argv and os.environ.get("FAKE_DOCKER_BASE_USER"):
+                print(os.environ["FAKE_DOCKER_BASE_USER"])
+                return 0
         if "{{.Config.User}}" in argv:
             print(os.environ.get("FAKE_DOCKER_IMAGE_USER", f"{os.getuid()}:{os.getgid()}"))
         else:

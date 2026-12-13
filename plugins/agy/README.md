@@ -164,7 +164,8 @@ it at all.
   commit there; only the patch leaves.
 - When a container job starts and the image's agy is older than the agy on
   your host, the companion first rebuilds only the image's agy layer from
-  Google's latest release. This takes about 15 seconds. It leaves the base image
+  Google's latest release. This takes about 15 seconds, and never more than a
+  minute, which counts against `--wait`. It leaves the base image
   (`agy-sandbox:experiment-base`, built by `containers/build.sh`) as it is. If
   the update fails, the job runs on the current image, provided it still meets
   the minimum version, and the next job tries again. When Google's latest Linux

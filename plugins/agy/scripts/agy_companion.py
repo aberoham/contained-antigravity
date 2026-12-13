@@ -45,9 +45,6 @@ from agylib.state import (  # noqa: E402
 
 KIND_MODES = {"review": None, "adversarial-review": None, "plan": "plan", "task": "accept-edits"}
 DEFAULT_WAIT_SECONDS = 100  # stays under Claude Code's default two-minute Bash timeout
-# --wait-seconds counts from here, so time spent updating the container image
-# before the job starts comes out of the caller's wait rather than adding to it.
-STARTED = time.monotonic()
 ISOLATION_CHOICES = ("auto", "container", "host")
 HOST_SHELL_RULE = (
     "Use your file tools (read_file, grep_search, find_by_name and list_dir) to inspect the "
@@ -509,7 +506,9 @@ def wait_or_report(store: JobStore, job_id: str, args: argparse.Namespace) -> in
             f"Check /agy:status {job_id}; read it with /agy:result {job_id}."
         )
         return 0
-    deadline = STARTED + (args.wait_seconds or DEFAULT_WAIT_SECONDS)
+    # Counted from the command's start, so updating the container image before
+    # the job starts comes out of the caller's wait rather than adding to it.
+    deadline = getattr(args, "started", time.monotonic()) + (args.wait_seconds or DEFAULT_WAIT_SECONDS)
     while time.monotonic() < deadline:
         job = store.read(job_id) or {}
         if job.get("status") in TERMINAL_STATUSES:
@@ -1380,8 +1379,11 @@ def split_arguments(argv: list[str]) -> list[str]:
 
 
 def main(argv: list[str] | None = None, *, codex: bool = False) -> int:
+    started = time.monotonic()
+    container.forget_image_versions()
     argv = list(sys.argv[1:] if argv is None else argv)
     args = build_parser(codex=codex).parse_args(argv if codex else split_arguments(argv))
+    args.started = started
     try:
         return int(args.func(args) or 0)
     except ClassifiedError as exc:

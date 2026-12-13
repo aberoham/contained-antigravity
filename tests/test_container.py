@@ -965,7 +965,7 @@ def fake_docker_env(contained, monkeypatch):
 def test_a_job_that_cannot_get_the_lock_runs_without_waiting_for_long(fake_docker_env, monkeypatch, capsys):
     import fcntl
 
-    monkeypatch.setattr(container, "LOCK_WAIT", 0.5)
+    monkeypatch.setattr(container, "REFRESH_SECONDS", 0.5)
     lock_path = Path(f"{container.refresh_record()}.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_path, "w") as held:
@@ -998,3 +998,52 @@ def test_build_cli_reports_the_new_version_or_the_failure(fake_docker_env, monke
     assert container.build_cli() == 1
     expected = "Could not add agy to agy-sandbox:experiment-base: docker build exited with status 1."
     assert expected in capsys.readouterr().err
+
+
+def test_a_failed_base_inspection_is_not_remembered(contained):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BASE_INSPECT_FAILS": "1"}
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "docker could not inspect the base image agy-sandbox:experiment-base" in proc.stderr
+    assert contained.job()["status"] == "completed" and _builds(contained) == []
+    assert not list(Path(contained.env["AGY_CONTAINER_HOME"]).parent.glob("contained-antigravity-refresh-*.json"))
+    contained.run("review", "--isolation", "container", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert len(_builds(contained)) == 1
+
+
+def test_a_base_built_for_another_user_is_never_used(contained):
+    env = {"FAKE_HOST_VERSION": "1.5.30", "FAKE_DOCKER_BASE_USER": f"{os.getuid() + 1}:{os.getgid()}"}
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "was built for user" in proc.stderr and _builds(contained) == []
+    assert contained.job()["status"] == "completed"
+
+
+def test_a_failed_version_probe_is_asked_again(fake_docker_env, monkeypatch):
+    answers = iter([(1, 5, 28), None, (1, 5, 28)])
+    monkeypatch.setattr(container, "_ask_image_version", lambda image: next(answers))
+    monkeypatch.setenv("FAKE_DOCKER_NO_BASE", "1")
+    container.refresh_image((1, 5, 30))
+    # The re-check under the lock failed; the minimum check must ask again, not reuse the failure.
+    assert container.image_version() == (1, 5, 28)
+
+
+def test_a_filesystem_error_during_a_refresh_is_a_note(fake_docker_env, monkeypatch, tmp_path, capsys):
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("")
+    monkeypatch.setenv("AGY_CONTAINER_HOME", str(blocker / "container-home"))
+    container.refresh_image((1, 5, 30))
+    assert "Note: could not update agy in the image:" in capsys.readouterr().err
+
+
+def test_a_refresh_with_no_time_left_builds_nothing(fake_docker_env, monkeypatch, capsys):
+    monkeypatch.setattr(container, "REFRESH_SECONDS", 0)
+    container.refresh_image((1, 5, 30))
+    assert "no time was left" in capsys.readouterr().err
+    assert _builds(fake_docker_env) == []
+
+
+def test_a_build_that_runs_out_of_time_is_remembered(fake_docker_env, monkeypatch, capsys):
+    monkeypatch.setattr(container, "_run_build", lambda *a: f"{container.BUILD_TIMED_OUT} 30 seconds")
+    container.refresh_image((1, 5, 30))
+    assert "build took longer than 30 seconds" in capsys.readouterr().err
+    record = json.loads(container.refresh_record().read_text())
+    assert record["wanted"] == "1.5.30" and record["image"] == "1.5.28"
