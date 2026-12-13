@@ -152,6 +152,11 @@ def main() -> int:
         sys.stderr.write("fake agy: the plugin must never pass --dangerously-skip-permissions outside a container\n")
         return 3
     message = json.loads(stdin.splitlines()[0])["message"]["content"]
+    if message.startswith("/") and "--disable-slash-commands" not in argv:
+        # agy 1.5.30 expands a leading slash command even in stream-json input.
+        command = message.split()[0]
+        sys.stderr.write(f"error: {command} is not available in print mode\n")
+        return 2
     scenario = os.environ.get("FAKE_AGY_SCENARIO", "reply")
     pid_file = os.environ.get("FAKE_AGY_PIDFILE")
     if pid_file:

@@ -220,6 +220,16 @@ new figure is one run, so the order matters more than the seconds.
   resume needs no model.
 - `agy models` lists no XHigh level for Hydrogen on this seat, although
   Google's docs describe one.
+- On 13 December 2026, with agy 1.5.30 on the same seat, a stream-json user
+  message that began with `/clear` failed before any model call (exit 2,
+  `status` "ERROR", 0 tokens): "/clear is not available in print mode ...
+  pass --disable-slash-commands to send /clear to the model as literal
+  text". The same message with `--disable-slash-commands` reached
+  `gemini-4-hydrogen-low`, which answered. So agy expands a leading slash
+  command in stream-json input as well as in a `--print` argument.
+- `agy usage --json` on this seat prints "Error: no quota summary is
+  available for this account" (13 December 2026, agy 1.5.30), so a check of
+  remaining quota before a run has nothing to read here.
 
 ## Container mode, verified live (24 October 2026)
 
