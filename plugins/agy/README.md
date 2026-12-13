@@ -326,8 +326,8 @@ The class comes from agy's stderr, agy's own log and its error text, never
 from the model's reply. The quota class matches Google's `RESOURCE_EXHAUSTED`
 and `NON_RETRYABLE_QUOTA_EXCEEDED` statuses, HTTP 429, agy's 5-hour usage
 limit, and an exhausted prepaid balance or AI credits balance. The balance
-cases need funds or credits added before a resume can succeed; the others
-clear with time.
+cases need funds or credits added before a resume can succeed; for the
+others, wait before resuming.
 
 ## Using a Gemini Enterprise licence
 

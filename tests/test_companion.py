@@ -207,8 +207,17 @@ def test_a_recorded_read_dir_deleted_between_rounds_is_dropped_on_resume(compani
     first.rmdir()
     results = tmp_path / "results.txt"
     results.write_text("$ make test\nok\nexit status: 0\n")
+    note = "no longer exists; this round runs without it"
+    # The approval resume reaches the merge inside the job-record update, so a
+    # missing new --read-dir fails there; the dropped directory is not reported.
+    refused = companion.run(
+        "resume", job["id"], str(results), NO_SANDBOX, "--read-dir", str(tmp_path / "missing"), check=False
+    )
+    assert refused.returncode == 2 and "not an existing directory" in refused.stderr
+    assert note not in refused.stderr
+    assert companion.job()["read_dirs"] == [str(first.resolve())]
     approval = companion.run("resume", job["id"], str(results), NO_SANDBOX, scenario="reply")
-    assert "no longer exists; this round runs without it" in approval.stderr
+    assert approval.stderr.count(note) == 1
     assert companion.job()["read_dirs"] == []
 
     second, third = tmp_path / "second", tmp_path / "third"
@@ -217,14 +226,8 @@ def test_a_recorded_read_dir_deleted_between_rounds_is_dropped_on_resume(compani
     companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(second), "more", scenario="reply")
     assert companion.job()["read_dirs"] == [str(second.resolve())]
     second.rmdir()
-    refused = companion.run(
-        "task", NO_SANDBOX, "--resume-last", "--read-dir", str(tmp_path / "missing"), "again", check=False
-    )
-    assert refused.returncode == 2 and "not an existing directory" in refused.stderr
-    assert "no longer exists" not in refused.stderr  # nothing is dropped when the resume fails
-    assert companion.job()["read_dirs"] == [str(second.resolve())]
     followup = companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(third), "again", scenario="reply")
-    assert "no longer exists; this round runs without it" in followup.stderr
+    assert followup.stderr.count(note) == 1
     assert companion.job()["read_dirs"] == [str(third.resolve())]
 
 
