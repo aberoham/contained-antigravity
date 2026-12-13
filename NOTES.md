@@ -226,7 +226,11 @@ new figure is one run, so the order matters more than the seconds.
   pass --disable-slash-commands to send /clear to the model as literal
   text". The same message with `--disable-slash-commands` reached
   `gemini-4-hydrogen-low`, which answered. So agy expands a leading slash
-  command in stream-json input as well as in a `--print` argument.
+  command in stream-json input as well as in a `--print` argument. The
+  flag is older than the plugin's minimum agy version: the container image
+  built with agy 1.5.24 lists it in `agy --help`, and Google's agy 1.1.9
+  release notes introduce it
+  (https://github.com/google-antigravity/antigravity-cli/releases/tag/1.1.9).
 - `agy usage --json` on this seat prints "Error: no quota summary is
   available for this account" (13 December 2026, agy 1.5.30), so a check of
   remaining quota before a run has nothing to read here.
