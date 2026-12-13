@@ -973,6 +973,7 @@ def test_a_job_that_cannot_get_the_lock_runs_without_waiting_for_long(fake_docke
         container.refresh_image((1, 5, 30))
     assert "another job is still updating agy" in capsys.readouterr().err
     assert _builds(fake_docker_env) == []
+    assert container._image_versions == {}  # the other job may retag the image
 
 
 def test_a_job_that_waited_for_the_lock_uses_the_image_another_job_updated(fake_docker_env, monkeypatch):
@@ -1030,7 +1031,7 @@ def test_a_failed_version_probe_is_asked_again(fake_docker_env, monkeypatch):
 def test_a_filesystem_error_during_a_refresh_is_a_note(fake_docker_env, monkeypatch, tmp_path, capsys):
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("")
-    monkeypatch.setenv("AGY_CONTAINER_HOME", str(blocker / "container-home"))
+    monkeypatch.setattr(container, "refresh_record", lambda: blocker / "refresh.json")
     container.refresh_image((1, 5, 30))
     assert "Note: could not update agy in the image:" in capsys.readouterr().err
 
@@ -1045,7 +1046,8 @@ def test_a_refresh_with_no_time_left_builds_nothing(fake_docker_env, monkeypatch
 def test_a_build_that_runs_out_of_time_is_remembered(fake_docker_env, monkeypatch, capsys):
     monkeypatch.setattr(container, "_run_build", lambda *a: f"{container.BUILD_TIMED_OUT} 30 seconds")
     container.refresh_image((1, 5, 30))
-    assert "build took longer than 30 seconds" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "build took longer than 30 seconds; containers/build.sh updates it without a time limit" in err
     record = json.loads(container.refresh_record().read_text())
     assert record["wanted"] == "1.5.30" and record["image"] == "1.5.28"
 
@@ -1058,3 +1060,29 @@ def test_a_slow_docker_call_cannot_push_a_refresh_past_its_budget(fake_docker_en
     container.refresh_image((1, 5, 30))
     assert time.monotonic() - started < 15
     assert container._refresh_deadline is None
+
+
+def test_an_image_below_the_minimum_is_retried_despite_a_record_and_recovers(contained):
+    env = {"FAKE_IMAGE_VERSION": "1.5.27", "FAKE_HOST_VERSION": "1.5.30"}
+    name = "contained-antigravity-refresh-agy-sandbox-experiment.json"
+    record = Path(contained.env["AGY_CONTAINER_HOME"]).parent / name
+    record.write_text(json.dumps({"wanted": "1.5.30", "image": "1.5.27", "at": time.time()}))
+    proc = contained.run("review", "--isolation", "container", scenario="review", **env)
+    assert "The image now has agy 1.5.40." in proc.stderr
+    assert contained.job()["isolation"] == "container" and contained.job()["status"] == "completed"
+
+
+def test_a_job_that_falls_back_to_host_mode_never_builds(contained):
+    token = Path(contained.env["AGY_CONTAINER_HOME"]) / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+    token.unlink()
+    contained.run("review", scenario="review", FAKE_HOST_VERSION="1.5.30")
+    assert contained.job()["isolation"] == "host" and _builds(contained) == []
+
+
+def test_a_build_that_overruns_its_time_reports_the_timeout(fake_docker_env, monkeypatch):
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(container.subprocess, "run", slow)
+    problem = container._run_build("FROM x\n", Path("/nonexistent/iid"), False, 30)
+    assert problem == f"{container.BUILD_TIMED_OUT} 30 seconds"

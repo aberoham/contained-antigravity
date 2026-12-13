@@ -784,7 +784,12 @@ def refresh_image(host_version: tuple[int, ...] | None) -> None:
 
 def _refresh(host_version: tuple[int, ...] | None) -> None:
     wanted = max(agybin.MIN_VERSION, host_version or agybin.MIN_VERSION)
-    if not (daemon_reachable() and image_present() and image_user_matches(image_user())):
+    # A job that cannot run in a container anyway (no sign-in to copy, a state
+    # directory the container cannot write) falls back to host isolation, so
+    # it would only wait for an image it does not use.
+    if signin_source() is None or not (daemon_reachable() and image_present() and image_user_matches(image_user())):
+        return
+    if not state_mountable():
         return
     current = image_version()
     if current is not None and current >= wanted:
@@ -835,6 +840,7 @@ def _refresh_locked(current: tuple[int, ...] | None, wanted: tuple[int, ...]) ->
     if not version:
         if problem.startswith(BUILD_TIMED_OUT):
             _remember(wanted, current)
+            problem += "; containers/build.sh updates it without a time limit"
         _note(f"Note: could not update agy in the image: {problem}.")
         return
     _note(f"The image now has agy {_version_text(version)}.")
