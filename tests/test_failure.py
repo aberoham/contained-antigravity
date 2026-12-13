@@ -23,6 +23,13 @@ NO_SANDBOX = "--no-os-sandbox"
         ("signin", ['oauth2: "invalid_grant" "Refresh token has expired"'], "signin"),
         ("result", ["429 RESOURCE_EXHAUSTED"], "quota"),
         ("result", ["NON_RETRYABLE_QUOTA_EXCEEDED"], "quota"),
+        (
+            "result",
+            ["Your organization's prepaid balance is insufficient. Contact your administrator to add funds."],
+            "quota",
+        ),
+        ("result", ["Your AI credits balance is too low to continue"], "quota"),
+        ("result", ["5-hour usage limit reached"], "quota"),
         ("result", ["invalid model selection: model x is not recognized as a known model"], "model"),
         ("exited", ["failed to connect to the docker API at unix:///x/docker.sock"], "container"),
         ("exited", ["Unable to find image 'agy-sandbox:experiment' locally"], "container"),

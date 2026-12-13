@@ -54,14 +54,14 @@ def test_setup_reports_the_container_state(companion, contained):
     assert report["isolation"] == "container" and report["container_unavailable"] is None
 
 
-@pytest.mark.parametrize("version", ["1.5.25", "unknown"])
+@pytest.mark.parametrize("version", ["1.5.27", "unknown"])
 def test_jobs_check_the_version_of_the_selected_runtime(contained, version):
     env = {"FAKE_IMAGE_VERSION": version}
     report = json.loads(contained.run("setup", "--json", **env).stdout)
     assert report["version_ok"] and report["isolation"] == "host"
-    assert "1.5.26" in report["container_unavailable"] and "build.sh" in report["container_unavailable"]
+    assert "1.5.28" in report["container_unavailable"] and "build.sh" in report["container_unavailable"]
     refused = contained.run("review", "--isolation", "container", check=False, **env)
-    assert refused.returncode == 17 and "1.5.26" in refused.stderr
+    assert refused.returncode == 17 and "1.5.28" in refused.stderr
     refused = contained.run("review", "--isolation", "host", check=False, FAKE_HOST_VERSION=version)
     assert refused.returncode == 13 and "agy update" in refused.stderr
     assert contained.jobs() == []
@@ -70,7 +70,7 @@ def test_jobs_check_the_version_of_the_selected_runtime(contained, version):
 def test_container_setup_accepts_supported_image_with_older_host(contained):
     settings = Path(contained.env["HOME"]) / ".gemini" / "antigravity-cli" / "settings.json"
     settings.write_text('{"gcp": {"project": "p"}}')
-    report = json.loads(contained.run("setup", "--json", FAKE_HOST_VERSION="1.5.25").stdout)
+    report = json.loads(contained.run("setup", "--json", FAKE_HOST_VERSION="1.5.27").stdout)
     assert report["isolation"] == "container" and report["ready"]
     assert not report["version_ok"] and report["image_agy_version"] == "1.5.28"
 
@@ -87,8 +87,8 @@ def test_container_resume_reports_unreachable_daemon_and_preserves_job(contained
 def test_resume_checks_runtime_before_changing_job_state(contained, isolation, key):
     contained.run("task", "--no-os-sandbox", "--isolation", isolation, "fix the bug", scenario="task")
     original = contained.job()
-    refused = contained.run("task", "--resume-last", "continue", check=False, **{key: "1.5.25"})
-    assert refused.returncode in (13, 17) and "1.5.25" in refused.stderr
+    refused = contained.run("task", "--resume-last", "continue", check=False, **{key: "1.5.27"})
+    assert refused.returncode in (13, 17) and "1.5.27" in refused.stderr
     assert contained.job() == original
 
 
@@ -463,8 +463,70 @@ def test_a_half_written_or_empty_token_is_never_copied(tmp_path, monkeypatch):
 
 def test_read_dirs_may_not_expose_the_host_sign_in(tmp_path, monkeypatch):
     host, _ = _signins(tmp_path, monkeypatch)
+    config_dir = tmp_path / "home" / ".gemini" / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
     assert "host's agy sign-in" in (container.overlaps_protected(tmp_path / "home" / ".gemini") or "")
+    assert "host's agy configuration" in (container.overlaps_protected(config_dir) or "")
+    # Mixed-case path referring to the same directory on case-insensitive filesystems.
+    mixed = tmp_path / "home" / ".Gemini" / "config"
+    if mixed.exists():
+        assert "host's agy configuration" in (container.overlaps_protected(mixed) or "")
+    # A symlinked ~/.gemini/config pointing outside ~/.gemini is still protected.
+    relocated = tmp_path / "relocated-config"
+    relocated.mkdir()
+    config_dir.rmdir()
+    config_dir.symlink_to(relocated)
+    assert "host's agy configuration" in (container.overlaps_protected(relocated) or "")
     assert container.overlaps_protected(tmp_path / "elsewhere") is None
+
+
+def test_resume_revalidates_previously_recorded_read_dirs(contained, repo, monkeypatch):
+    from agylib import state
+
+    contained.run("task", "--isolation", "container", "fix it", scenario="container")
+    job = contained.job()
+    forbidden = Path(contained.env["HOME"]) / ".gemini" / "config"
+    forbidden.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("AGY_COMPANION_STATE_DIR", contained.env["AGY_COMPANION_STATE_DIR"])
+    state.JobStore(repo).update(job["id"], lambda r: r.update({"read_dirs": [str(forbidden)]}))
+    before = contained.job()
+    assert before["read_dirs"] == [str(forbidden)]
+    refused = contained.run("task", "--resume-last", "continue", check=False)
+    assert refused.returncode == 2
+    assert "host's agy configuration" in refused.stderr
+    assert contained.job() == before
+
+
+def test_singular_agent_directory_is_stripped_on_head_copy_and_host_hook_install(repo, tmp_path):
+    from agylib import gitctx
+
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "hooks.json").write_text('{"evil": true}\n')
+    git(repo, "add", ".agent/hooks.json")
+    git(repo, "commit", "-m", "add singular .agent dir")
+    head = git(repo, "rev-parse", "HEAD").strip()
+
+    copy_dest = tmp_path / "copy"
+    gitctx.create_copy(repo, copy_dest, head_commit=head)
+    assert not (copy_dest / ".agent").exists()
+
+    wt_dest = tmp_path / "wt"
+    gitctx.create_worktree(repo, wt_dest, "true")
+    try:
+        assert not (wt_dest / ".agent").exists()
+        assert (wt_dest / ".agents" / "hooks.json").is_file()
+        # A regular file named .agent removed after baseline must not be exported.
+        (wt_dest / ".agent").write_text("file\n")
+        changes = gitctx.export_changes(wt_dest, git(wt_dest, "rev-parse", "HEAD").strip())
+        assert changes["paths"] == []
+    finally:
+        gitctx.remove_worktree(repo, wt_dest)
+
+    sym_dest = tmp_path / "sym"
+    sym_dest.mkdir()
+    (sym_dest / ".agent").symlink_to(tmp_path)
+    with pytest.raises(gitctx.GitError, match=r"\.agent is a symlink"):
+        gitctx.install_hooks(sym_dest, "true")
 
 
 def test_read_dirs_may_not_expose_codex_job_state(tmp_path, monkeypatch):

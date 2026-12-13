@@ -28,6 +28,7 @@ def test_reads_inside_the_worktree_and_brain_pass(dirs):
     assert decide(payload("find_by_name", brain, SearchDirectory=str(worktree / "src")), policy).decision == "allow"
     assert decide(payload("grep_search", brain, SearchPath=str(worktree)), policy).decision == "allow"
     assert decide(payload("finish", brain), policy).decision == "allow"
+    assert decide(payload("update_steps", brain), policy).decision == "allow"
 
 
 def test_reads_outside_are_denied_unless_named(dirs, tmp_path):
@@ -56,7 +57,7 @@ def test_read_only_command_reading_outside_is_queued(dirs, tmp_path):
 def test_read_only_job_blocks_workspace_writes_under_either_tool_name(dirs):
     worktree, brain = dirs
     policy = {"worktree": str(worktree), "writable": False}
-    for name in ("write_file", "write_to_file", "replace_file_content", "sed_file"):
+    for name in ("write_file", "write_to_file", "edit_file", "replace_file_content", "sed_file"):
         result = decide(payload(name, brain, Path=str(worktree / "a.py")), policy)
         assert result.decision == "deny", name
 
@@ -73,12 +74,20 @@ def test_writable_job_is_confined_to_its_worktree(dirs, tmp_path):
     worktree, brain = dirs
     policy = {"worktree": str(worktree), "writable": True}
     assert decide(payload("write_file", brain, Path=str(worktree / "src" / "a.py")), policy).decision == "allow"
+    assert decide(payload("edit_file", brain, Path=str(worktree / "src" / "a.py")), policy).decision == "allow"
+    assert decide(payload("edit_file", brain, Path=str(tmp_path / "escape.py")), policy).decision == "deny"
     assert decide(payload("write_file", brain, TargetFile=str(tmp_path / "escape.py")), policy).decision == "deny"
     assert decide(payload("write_file", brain, Path=str(worktree / ".." / "escape.py")), policy).decision == "deny"
     assert decide(payload("write_file", brain, Path=str(worktree / ".git" / "config")), policy).decision == "deny"
     assert (
         decide(payload("write_file", brain, Path=str(worktree / ".agents" / "hooks.json")), policy).decision == "deny"
     )
+    assert decide(payload("write_file", brain, Path=str(worktree / ".agent" / "hooks.json")), policy).decision == "deny"
+    assert decide(payload("edit_file", brain, Path=str(worktree / ".agent" / "hooks.json")), policy).decision == "deny"
+    # Mixed-case spellings must be denied even before the directory exists on disk.
+    assert decide(payload("write_file", brain, Path=str(worktree / ".Agent" / "hooks.json")), policy).decision == "deny"
+    assert decide(payload("edit_file", brain, Path=str(worktree / ".Agents" / "hooks.json")), policy).decision == "deny"
+    assert decide(payload("write_file", brain, Path=str(worktree / ".GIT" / "config")), policy).decision == "deny"
 
 
 def test_symlink_out_of_worktree_is_denied(dirs, tmp_path):
@@ -99,6 +108,15 @@ def test_unknown_tools_are_denied(dirs):
         "made_up",
     ):
         assert decide(payload(name, brain), {"worktree": str(worktree), "writable": True}).decision == "deny"
+
+
+def test_container_policy_blocks_workflow_swarm_and_schedule_tools(dirs):
+    worktree, brain = dirs
+    policy = {"isolation": "container", "worktree": str(worktree), "writable": True}
+    for name in ("run_workflow", "swarm", "schedule", "invoke_subagent", "call_mcp_tool"):
+        assert decide(payload(name, brain), policy).decision == "deny", name
+    for name in ("edit_file", "update_steps", "run_command"):
+        assert decide(payload(name, brain), policy).decision == "allow", name
 
 
 def test_commands_that_are_not_read_only_are_queued(dirs):

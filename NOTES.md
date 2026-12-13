@@ -178,7 +178,10 @@ on 24 October 2026 with agy 1.4.7, unless marked otherwise.
   Google's default High level.
 - **agy 1.5.26 restored the stream idle timeout to 5 minutes** (noted
   11 December 2026) to avoid retry loops behind 6-minute corporate proxies, so
-  `DEFAULT_STALL_SECONDS` returned to 330 s and the plugin now needs 1.5.26.
+  `DEFAULT_STALL_SECONDS` returned to 330 s. On 13 December 2026 the minimum
+  rose to 1.5.28 for 1.5.27's PreToolUse deny fix on tools without static
+  permission resources and atomic file-backed OAuth token writes, plus 1.5.28's
+  `NON_RETRYABLE_QUOTA_EXCEEDED` fast-fail and `agy login`/`agy logout`.
 - In a Claude Code session that has another plugin's hooks active,
   `CLAUDE_PLUGIN_DATA` can be set in the Bash tool's environment to that
   plugin's data directory; the job state then lands there. Harmless, but
@@ -313,8 +316,9 @@ new figure is one run, so the order matters more than the seconds.
   stall from medium to low, 703,908 tokens): the first version wiped the
   job's home at every round, which deleted
   `conversations/<id>.db`, so `--resume-last` would have silently started a
-  new conversation (agy prints `warning: conversation "<id>" not found` and
-  continues with a new id). The fake agy had not modelled that file. Codex
+  new conversation (agy 1.4.7 printed `warning: conversation "<id>" not found`
+  and continued with a new id; since agy 1.5.20, print mode exits non-zero
+  immediately with `conversation "<id>" not found`). The fake agy had not modelled that file. Codex
   verified the wipe as specified instead of questioning it. agy also raised
   the named-pipe hang in the host's log and plan reads, start-up files a
   read-only round could plant for the export container, `--read-dir`

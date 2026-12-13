@@ -49,10 +49,19 @@ _PATTERNS = (
             SESSION_EXPIRED.lower(),
         ),
     ),
-    # Google's statuses for an exhausted quota, and its HTTP code. agy 1.5.28's
-    # release notes say NON_RETRYABLE_QUOTA_EXCEEDED now fails at once; none of
-    # these has yet been seen from agy here.
-    ("quota", ("resource_exhausted", "non_retryable_quota_exceeded", "code 429")),
+    # Google's statuses for an exhausted quota, its HTTP code, and agy's own
+    # fast-fail quota and balance messages (1.5.16–1.5.28).
+    (
+        "quota",
+        (
+            "resource_exhausted",
+            "non_retryable_quota_exceeded",
+            "code 429",
+            "prepaid balance is insufficient",
+            "ai credits balance is too low",
+            "5-hour usage limit reached",
+        ),
+    ),
     ("model", ("is not recognized as a known model",)),
     (
         "container",
@@ -68,11 +77,13 @@ _PATTERNS = (
 )
 
 ADVICE = {
-    "signin": "agy is not signed in, or the sign-in expired. Sign in with `agy` in a terminal, then resume this job.",
+    "signin": (
+        "agy is not signed in, or the sign-in expired. Run `agy login` (or `agy`) in a terminal, then resume this job."
+    ),
     "licence": (
         f"Google rejected agy's Gemini Enterprise licence ({LICENCE_NOT_VALID}), so agy could not list its "
-        "models. Run `agy` in a terminal, type /logout, sign in again and choose a valid licence, then resume "
-        "this job."
+        "models. Run `agy logout` then `agy login` (or `agy` and `/logout`) in a terminal and choose a valid "
+        "licence, then resume this job."
     ),
     "quota": "Google refused the request for quota. Wait, then resume this job.",
     "container": (

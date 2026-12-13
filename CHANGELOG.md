@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.6.0 (2026-12-13)
+
+### Changed
+
+- **Breaking:** Raised the minimum agy version from 1.5.26 to 1.5.28, for host jobs and the container image, so jobs require agy 1.5.27's PreToolUse deny fix and atomic OAuth token writes and agy 1.5.28's `NON_RETRYABLE_QUOTA_EXCEEDED` fast-fail and `agy login`/`agy logout` subcommands. Update agy, then rebuild the image with `containers/build.sh`.
+- Updated sign-in and reclaimed-licence failure advice to suggest `agy login` and `agy logout`.
+
+### Security
+
+- Blocked `run_workflow`, `swarm` and `schedule` in container job PreToolUse hooks so container jobs cannot spawn subagent workflows or swarm workers outside the single-agent job contract.
+- Protected and stripped singular `.agent/` alongside `.agents/` in host worktree hook installation, `--head <ref>` container copies, host write-policy checks and patch export excludes, matching agy 1.5.21's manifest discovery.
+- Protected `~/.gemini` (including `~/.gemini/config`) in container `--read-dir` overlap checks so shared agy configuration and local Model Context Protocol (MCP) credentials cannot be mounted into a job.
+
+### Fixed
+
+- Added `edit_file` to `WRITE_TOOLS` and `update_steps` to `PATHLESS_TOOLS` so host-mode writable tasks can use agy's `edit_file` tool (and plan read-back tracks it) and host jobs allow `update_steps`.
+- Classified agy's fast-fail prepaid balance, AI credits balance and 5-hour usage limit messages as `quota` failures (exit 10).
+- Parsed `Gemini ... (Extra High)` display names in `settings.json` to `-xhigh` model IDs.
+
 ## 0.5.0 (2026-12-11)
 
 ### Changed

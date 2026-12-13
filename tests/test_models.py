@@ -15,6 +15,8 @@ NEON_MEDIUM = {"model": "Gemini 4 Neon (Medium)"}
     [
         (None, None, {}, None),
         (None, None, NEON_MEDIUM, "gemini-4-neon-medium"),
+        (None, None, {"model": "Gemini 4 Neon (Extra High)"}, "gemini-4-neon-xhigh"),
+        (None, None, {"model": "Gemini 4 Neon (XHigh)"}, "gemini-4-neon-xhigh"),
         (None, None, {"model": "Gemini 3.8 Flash (High)"}, "gemini-3.8-flash-high"),
         (None, None, {"model": "Orchestrator"}, None),
         (None, "claude-haiku-5-5", NEON_MEDIUM, "gemini-4-hydrogen-high"),

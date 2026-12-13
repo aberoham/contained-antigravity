@@ -676,13 +676,15 @@ def continue_job(
             raise UsageError(f"Job {job_id} is still running.")
         if record.get("generation") != job.get("generation"):
             raise UsageError(f"Job {job_id} has already resumed; check its latest result.")
-        extra_dirs = _resolve_read_dirs(getattr(args, "read_dir", None), current_iso == "container")
+        merged_dirs = _resolve_read_dirs(
+            [*(record.get("read_dirs") or []), *(getattr(args, "read_dir", None) or [])],
+            current_iso == "container",
+        )
         # Checked under the lock that cleanup and expiry also take.
         worktree = record.get("worktree")
         if not worktree or not Path(worktree).is_dir():
             raise UsageError(f"Job {job_id}'s working copy no longer exists; start a new job.")
         finished = parse_iso(record.get("completed_at"))
-        merged_dirs = list(dict.fromkeys([*(record.get("read_dirs") or []), *extra_dirs]))
         record.update(
             {
                 "status": "queued",

@@ -27,12 +27,13 @@ from typing import Any, NamedTuple
 # job cannot read and upload files such as ~/.aws/credentials.
 PATH_READ_TOOLS = frozenset({"read_file", "view_file", "list_dir", "find_by_name", "grep_search"})
 # Tools that read no files.
-PATHLESS_TOOLS = frozenset({"list_permissions", "command_status", "finish", "wait", "wait_5_seconds"})
+PATHLESS_TOOLS = frozenset({"list_permissions", "command_status", "finish", "wait", "wait_5_seconds", "update_steps"})
 READ_TOOLS = PATH_READ_TOOLS | PATHLESS_TOOLS
 WRITE_TOOLS = frozenset(
     {
         "write_file",
         "write_to_file",
+        "edit_file",
         "replace_file_content",
         "multi_replace_file_content",
         "sed_file",
@@ -46,9 +47,20 @@ COMMAND_TOOLS = frozenset({"run_command"})
 # tested.
 WEB_SEARCH_TOOL = "search_web"
 # Refused in container jobs, as everything outside the lists above is refused
-# in host jobs. Any tool whose name mentions a browser or a subagent counts.
+# in host jobs. Any tool whose name mentions a browser or a subagent counts,
+# plus workflow, swarm and background scheduling tools that spawn child agents
+# or keep turns alive outside the single-agent job contract.
 CONTAINER_BLOCKED_TOOLS = frozenset(
-    {"read_url_content", "call_mcp_tool", "list_resources", "read_resource", "search_marketplace"}
+    {
+        "read_url_content",
+        "call_mcp_tool",
+        "list_resources",
+        "read_resource",
+        "search_marketplace",
+        "run_workflow",
+        "swarm",
+        "schedule",
+    }
 )
 CONTAINER_BLOCKED_WORDS = ("browser", "subagent")
 PATH_KEYS = ("Path", "TargetFile", "AbsolutePath", "FilePath", "File")
@@ -235,18 +247,19 @@ def _inside(path: str, root: str) -> bool:
 
 
 def _controls_job(target: str, worktree: str) -> bool:
-    """True when target is, or lies under, the worktree's .git entry or its .agents directory.
+    """True when target is, or lies under, the worktree's .git, .agents or .agent entry.
 
-    .agents holds the plugin's hook, and agy would also load hooks from a
-    workspace plugin written there. The names are compared exactly and then
-    by file identity, because a case-insensitive filesystem (the macOS
-    default) also maps .GIT, .Agents or a spelling with a look-alike Unicode
-    letter to the same entry, and realpath does not restore the name on disk.
+    .agents holds the plugin's hook, and agy also loads customization manifests
+    and hooks from workspace plugins under .agents or singular .agent. The names
+    are compared exactly and then by file identity, because a case-insensitive
+    filesystem (the macOS default) also maps .GIT, .Agents or a spelling with a
+    look-alike Unicode letter to the same entry, and realpath does not restore
+    the name on disk.
     """
     relative = os.path.relpath(os.path.realpath(target), os.path.realpath(worktree))
     head = relative.split(os.sep)[0]
-    for protected in (".git", ".agents"):
-        if head == protected:
+    for protected in (".git", ".agents", ".agent"):
+        if head.casefold() == protected:
             return True
         try:
             if os.path.samefile(os.path.join(worktree, head), os.path.join(worktree, protected)):
