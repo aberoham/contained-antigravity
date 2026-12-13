@@ -1047,7 +1047,7 @@ def test_a_build_that_runs_out_of_time_is_remembered(fake_docker_env, monkeypatc
     monkeypatch.setattr(container, "_run_build", lambda *a: f"{container.BUILD_TIMED_OUT} 30 seconds")
     container.refresh_image((1, 5, 30))
     err = capsys.readouterr().err
-    assert "build took longer than 30 seconds; containers/build.sh updates it without a time limit" in err
+    assert "build took longer than 30 seconds; containers/build.sh allows 10 minutes" in err
     record = json.loads(container.refresh_record().read_text())
     assert record["wanted"] == "1.5.30" and record["image"] == "1.5.28"
 
@@ -1060,6 +1060,8 @@ def test_a_slow_docker_call_cannot_push_a_refresh_past_its_budget(fake_docker_en
     container.refresh_image((1, 5, 30))
     assert time.monotonic() - started < 15
     assert container._refresh_deadline is None
+    calls = [json.loads(line) for line in fake_docker_env.docker_calls.read_text().splitlines()]
+    assert any(c[:1] == ["tag"] for c in calls)  # the build ran and the slow tag was cut short
 
 
 def test_an_image_below_the_minimum_is_retried_despite_a_record_and_recovers(contained):

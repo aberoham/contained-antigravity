@@ -789,10 +789,8 @@ def _refresh(host_version: tuple[int, ...] | None) -> None:
     # it would only wait for an image it does not use.
     if signin_source() is None or not (daemon_reachable() and image_present() and image_user_matches(image_user())):
         return
-    if not state_mountable():
-        return
     current = image_version()
-    if current is not None and current >= wanted:
+    if (current is not None and current >= wanted) or not state_mountable():
         return
     with _refresh_lock(max(0.0, _remaining())) as held:
         if not held:
@@ -840,7 +838,7 @@ def _refresh_locked(current: tuple[int, ...] | None, wanted: tuple[int, ...]) ->
     if not version:
         if problem.startswith(BUILD_TIMED_OUT):
             _remember(wanted, current)
-            problem += "; containers/build.sh updates it without a time limit"
+            problem += f"; containers/build.sh allows {BUILD_TIMEOUT // 60} minutes"
         _note(f"Note: could not update agy in the image: {problem}.")
         return
     _note(f"The image now has agy {_version_text(version)}.")
