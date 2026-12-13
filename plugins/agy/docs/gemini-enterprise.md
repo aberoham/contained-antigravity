@@ -109,14 +109,15 @@ Placeholders are in capitals.
   way while agy showed "Business" (reported,
   [issue 917](https://github.com/google-antigravity/antigravity-cli/issues/917)).
   Check what agy says it is using after every new sign-in.
-- **Headless runs can lose the sign-in.** Reports include a mid-turn
+- **Headless runs can lose the sign-in.** Earlier reports include a mid-turn
   `UNAUTHENTICATED (code 401)` after a token refresh
-  ([issue 1091](https://github.com/google-antigravity/antigravity-cli/issues/1091)),
+  ([issue 1091](https://github.com/google-antigravity/antigravity-cli/issues/1091),
+  fixed in agy 1.5.17 with proactive refresh and pre-stream 401 retry),
   `authentication timed out` in print mode
   ([issue 944](https://github.com/google-antigravity/antigravity-cli/issues/944)),
   and a container process not loading the token file
   ([issue 479](https://github.com/google-antigravity/antigravity-cli/issues/479)).
-  A failed job shows agy's last error lines; sign in again and resume.
+  A failed job shows agy's last error lines; sign in again with `agy login` and resume.
 - **A reclaimed seat looks like an unknown model.** When the organisation
   takes back the seat a saved sign-in chose, agy's model-list request
   returns `403 PERMISSION_DENIED` with reason
@@ -124,8 +125,8 @@ Placeholders are in capitals.
   name as unknown. The reason is only in agy's log (observed, 26 October
   2026). The plugin reads the job's log and reports a failed job as a
   licence problem. To fix it, sign out and in again: in host mode, run
-  `agy`, type `/logout`, then sign in again and choose a valid licence
-  (agy's changelog names `/logout`; not yet tested here). Container jobs
+  `agy logout` then `agy login` (or run `agy` and type `/logout`) and choose a
+  valid licence. Container jobs
   copy the newer sign-in, so the same host sign-in fixes them; if you use a
   container-only sign-in, run `containers/signin.sh` instead, which removes
   the old one before it starts agy. Removing

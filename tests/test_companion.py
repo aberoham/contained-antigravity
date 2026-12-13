@@ -198,6 +198,39 @@ def test_writable_task_with_no_changes_omits_apply_hint_and_missing_read_dir_fai
     assert bad_followup.returncode == 2 and "not an existing directory" in bad_followup.stderr
 
 
+def test_a_recorded_read_dir_deleted_between_rounds_is_dropped_on_resume(companion, tmp_path):
+    first = tmp_path / "first"
+    first.mkdir()
+    companion.run("task", NO_SANDBOX, "--read-dir", str(first), "fix the bug", scenario="task")
+    job = companion.job()
+    assert job["read_dirs"] == [str(first.resolve())]
+    first.rmdir()
+    results = tmp_path / "results.txt"
+    results.write_text("$ make test\nok\nexit status: 0\n")
+    note = "no longer exists; this round runs without it"
+    # The approval resume reaches the merge inside the job-record update, so a
+    # missing new --read-dir fails there; the dropped directory is not reported.
+    refused = companion.run(
+        "resume", job["id"], str(results), NO_SANDBOX, "--read-dir", str(tmp_path / "missing"), check=False
+    )
+    assert refused.returncode == 2 and "not an existing directory" in refused.stderr
+    assert note not in refused.stderr
+    assert companion.job()["read_dirs"] == [str(first.resolve())]
+    approval = companion.run("resume", job["id"], str(results), NO_SANDBOX, scenario="reply")
+    assert approval.stderr.count(note) == 1
+    assert companion.job()["read_dirs"] == []
+
+    second, third = tmp_path / "second", tmp_path / "third"
+    second.mkdir()
+    third.mkdir()
+    companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(second), "more", scenario="reply")
+    assert companion.job()["read_dirs"] == [str(second.resolve())]
+    second.rmdir()
+    followup = companion.run("task", NO_SANDBOX, "--resume-last", "--read-dir", str(third), "again", scenario="reply")
+    assert followup.stderr.count(note) == 1
+    assert companion.job()["read_dirs"] == [str(third.resolve())]
+
+
 def test_task_edits_worktree_only_queues_commands_and_resumes(companion, repo, tmp_path):
     proc = companion.run("task", NO_SANDBOX, "fix the bug", scenario="task")
     assert "needs-approval" in proc.stdout
@@ -270,7 +303,7 @@ def test_background_then_cancel(companion):
 def test_auth_failure_points_to_the_host_sign_in(companion):
     proc = companion.run("review", NO_SANDBOX, scenario="auth")
     assert proc.returncode == 11
-    assert "Sign in with `agy` in a terminal" in proc.stdout
+    assert "Run `agy login`" in proc.stdout
     assert companion.job()["status"] == "failed"
 
 
@@ -280,14 +313,14 @@ def test_invalid_licence_asks_for_a_new_sign_in(companion):
     job = companion.job()
     assert job["status"] == "failed"
     assert "GEMINI_ENTERPRISE_LICENSE_NOT_VALID" in job["error"]
-    assert "Run `agy` in a terminal" in job["error"]
+    assert "Run `agy logout` then `agy login`" in job["error"]
 
 
 def test_invalid_licence_in_a_container_points_to_the_host_sign_in(contained):
     contained.run("review", scenario="licence")
     job = contained.job()
     assert "GEMINI_ENTERPRISE_LICENSE_NOT_VALID" in job["error"]
-    assert "Run `agy` in a terminal" in job["error"]
+    assert "Run `agy logout` then `agy login`" in job["error"]
 
 
 def test_licence_error_from_an_earlier_round_is_not_reused(companion):

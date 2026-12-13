@@ -401,12 +401,38 @@ def remove_tree(path: Path) -> None:
     shutil.rmtree(path, onerror=retry)
 
 
+def _same_existing_file(left: Path, right: Path) -> bool:
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
+def _paths_overlap(wanted: Path, real: Path) -> bool:
+    """True when wanted and real are equal or one is an ancestor of the other.
+
+    Checks both canonical path strings and filesystem identity (for existing
+    paths on case-insensitive filesystems where realpath preserves caller case).
+    """
+    if wanted == real or wanted in real.parents or real in wanted.parents:
+        return True
+    if any(_same_existing_file(candidate, real) for candidate in (wanted, *wanted.parents)):
+        return True
+    return any(_same_existing_file(wanted, candidate) for candidate in (real, *real.parents))
+
+
 def overlaps_protected(directory: Path) -> str | None:
     """Why a --read-dir may not be mounted: it would expose the sign-in or other jobs' state."""
     wanted = Path(os.path.realpath(directory))
+    gemini_root = agybin.agy_home().parent
     protected_dirs = [
         ("the container sign-in", signin_home()),
         ("the host's agy sign-in", agybin.agy_home()),
+        # agy 1.5.23+ stores shared config, hooks.json, projects and local MCP
+        # credentials under ~/.gemini/config alongside antigravity-cli/. List
+        # config/ explicitly too so a symlinked ~/.gemini/config is still caught.
+        ("the host's agy configuration", gemini_root / "config"),
+        ("the host's agy configuration", gemini_root),
         ("the plugin's state directory", state_root()),
         # Both clients' jobs keep token copies in their homes. A Codex run points
         # state_root() at its own directory, so Claude Code's default locations
@@ -423,7 +449,7 @@ def overlaps_protected(directory: Path) -> str | None:
         protected_dirs.append(("Claude Code's configured plugin data", Path(config_dir) / "plugins" / "data"))
     for label, protected in protected_dirs:
         real = Path(os.path.realpath(protected))
-        if wanted == real or wanted in real.parents or real in wanted.parents:
+        if _paths_overlap(wanted, real):
             return f"{directory} overlaps {label} ({protected})"
     return None
 

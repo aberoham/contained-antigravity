@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Any
 
 AGY_BIN_ENV = "AGY_BIN"
-# 1.5.26 restored agy's stream idle timeout to 5 minutes (1.5.10 to 1.5.25 used
-# 10). The runner's silent-stream timer assumes 5, so older releases are refused
-# rather than having long silent turns stopped before agy itself gives up.
-MIN_VERSION = (1, 5, 26)
+# 1.5.26 restored agy's stream idle timeout to 5 minutes (matching our 330 s
+# stall timer), 1.5.27 fixed PreToolUse denies being silently allowed on tools
+# without static permission resources and made file-backed OAuth writes atomic,
+# and 1.5.28 added fast-fail NON_RETRYABLE_QUOTA_EXCEEDED and `agy login`/`logout`.
+MIN_VERSION = (1, 5, 28)
 MIN_VERSION_TEXT = ".".join(map(str, MIN_VERSION))
 # Only a container job gets this flag, and only container.wrap adds it:
 # build_command refuses it, so a host-mode command can never carry it.
@@ -44,8 +45,10 @@ CALLER_MODELS = {
     "opus": "gemini-4-neon-high",
     "fable": "gemini-4-neon-high",
 }
-# agy's settings.json stores the model by display name, such as "Gemini 4 Neon (Medium)".
-SETTINGS_MODEL = re.compile(r"^Gemini (\d[\d.]*) ([A-Za-z ]+?) \((Low|Medium|High|XHigh)\)$")
+# agy's settings.json stores the model by display name, such as
+# "Gemini 4 Neon (Medium)" or "Gemini 4 Neon (Extra High)".
+SETTINGS_MODEL = re.compile(r"^Gemini (\d[\d.]*) ([A-Za-z ]+?) \((Low|Medium|High|Extra High|XHigh)\)$")
+_SETTINGS_LEVEL_MAP = {"extra high": "xhigh"}
 _LEVEL_GROUP = "|".join(LEVELS)
 # A model ID that ends in a thinking level, such as gemini-3.1-pro-low.
 LEVELLED_MODEL = re.compile(rf"^(gemini-[\w.-]+)-(?:{_LEVEL_GROUP})$")
@@ -112,7 +115,8 @@ def settings_model(settings: dict[str, Any]) -> str | None:
     if not match:
         return None
     version, family, level = match.groups()
-    return f"gemini-{version}-{family.lower().replace(' ', '-')}-{level.lower()}"
+    normalized_level = _SETTINGS_LEVEL_MAP.get(level.lower(), level.lower())
+    return f"gemini-{version}-{family.lower().replace(' ', '-')}-{normalized_level}"
 
 
 def caller_model(caller: str | None) -> str | None:

@@ -28,18 +28,28 @@ LARGE_DIFF_NOTE = (
     "That file is not part of the change.)"
 )
 AGENTS_DIR = ".agents"
+# agy loads workspace customization manifests and hooks from both .agents and
+# singular .agent (confirmed in agy 1.5.21).
+AGENTS_DIRS = (AGENTS_DIR, ".agent")
 HOOKS_PATH = os.path.join(AGENTS_DIR, "hooks.json")
 # Never exported: files that commands run in the working copy leave behind,
-# and in host mode the .agents directory, which install_hooks reserves for
-# the plugin's own hook (matched case-insensitively, as a case-insensitive
-# filesystem would). A container job keeps the repository's own .agents
-# files, so its edits there are exported like any other.
+# and in host mode the .agents/.agent directories, which install_hooks reserves
+# for the plugin's own hook (matched case-insensitively, as a case-insensitive
+# filesystem would). A container job keeps the repository's own .agents/.agent
+# files on HEAD, so its edits there are exported like any other.
 CONTAINER_EXPORT_EXCLUDES = (
     ":(exclude,glob)**/__pycache__/**",
     ":(exclude,glob)**/*.pyc",
     ":(exclude,glob)**/.pytest_cache/**",
 )
-EXPORT_EXCLUDES = (f":(exclude,icase,glob){AGENTS_DIR}/**", *CONTAINER_EXPORT_EXCLUDES)
+EXPORT_EXCLUDES = (
+    *(
+        pattern
+        for directory in AGENTS_DIRS
+        for pattern in (f":(exclude,icase,glob){directory}", f":(exclude,icase,glob){directory}/**")
+    ),
+    *CONTAINER_EXPORT_EXCLUDES,
+)
 BASELINE_IDENTITY = ["-c", "user.name=agy plugin", "-c", "user.email=agy-plugin@localhost"]
 
 
@@ -362,12 +372,13 @@ def create_copy(cwd: str | Path, dest: Path, head_commit: str | None = None) -> 
 
 
 def _remove_agents(dest: Path) -> None:
-    """Remove a fresh copy's .agents entry, whatever kind of file it is."""
-    agents = dest / AGENTS_DIR
-    if agents.is_symlink() or agents.is_file():
-        agents.unlink()  # a link is removed itself; its target is never followed
-    elif agents.exists():
-        shutil.rmtree(agents)
+    """Remove a fresh copy's .agents and .agent entries, whatever kind of file they are."""
+    for directory in AGENTS_DIRS:
+        agents = dest / directory
+        if agents.is_symlink() or agents.is_file():
+            agents.unlink()  # a link is removed itself; its target is never followed
+        elif agents.exists():
+            shutil.rmtree(agents)
 
 
 def _checkout_tree(root: Path, dest: Path, commit: str, options: list[str]) -> None:
@@ -439,13 +450,18 @@ def install_hooks(dest: Path, hook_command: str) -> None:
     agy's edits there, if any, are not applied either.
 
     A symlinked .agents could point back into the user's checkout, so the job
-    refuses to start rather than remove or write through it.
+    refuses to start rather than remove or write through it. Nothing is written
+    under .agent, so a symlinked .agent (often a compatibility link to .agents)
+    is unlinked; removing a link never follows it.
     """
-    agents = dest / AGENTS_DIR
-    if agents.is_symlink():
-        raise GitError(f"{AGENTS_DIR} is a symlink; agy jobs cannot run in this repository")
-    if agents.exists():
-        shutil.rmtree(agents)
+    for directory in AGENTS_DIRS:
+        agents = dest / directory
+        if agents.is_symlink() and directory == AGENTS_DIR:
+            raise GitError(f"{directory} is a symlink; agy jobs cannot run in this repository")
+        if agents.is_symlink() or agents.is_file():
+            agents.unlink()
+        elif agents.exists():
+            shutil.rmtree(agents)
     path = dest / HOOKS_PATH
     hooks = {
         "agy-plugin-policy": {

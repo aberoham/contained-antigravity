@@ -4,7 +4,7 @@ Run isolated read-only and adversarial code reviews with Google's Antigravity CL
 
 ## Prerequisites
 
-- **Python 3.9+**, **git**, and **agy 1.5.26+** on `PATH` or `AGY_BIN`
+- **Python 3.9+**, **git**, and **agy 1.5.28+** on `PATH` or `AGY_BIN`
 - A metered Google Cloud Agent Platform sign-in or an eligible Gemini Enterprise seat (see [docs/gemini-enterprise.md](docs/gemini-enterprise.md)). Sign in with `agy` in a terminal and check `agy models`.
 - **Docker or Colima** (optional) for container isolation. Build once from a checkout with `./containers/build.sh`. Without Docker, jobs default to host mode and `--isolation container` fails. Linux keyring users run `./containers/signin.sh` for container sign-in.
 
@@ -324,7 +324,10 @@ yuting0624/antigravity-for-claude-code.
 
 The class comes from agy's stderr, agy's own log and its error text, never
 from the model's reply. The quota class matches Google's `RESOURCE_EXHAUSTED`
-status and HTTP 429; neither has been seen from agy here yet.
+and `NON_RETRYABLE_QUOTA_EXCEEDED` statuses, HTTP 429, agy's 5-hour usage
+limit, and an exhausted prepaid balance or AI credits balance. The balance
+cases need funds or credits added before a resume can succeed; for the
+others, wait before resuming.
 
 ## Using a Gemini Enterprise licence
 

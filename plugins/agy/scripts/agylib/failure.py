@@ -34,6 +34,9 @@ LICENCE_NOT_VALID = "GEMINI_ENTERPRISE_LICENSE_NOT_VALID"
 # end (86,296 such log lines were found across this machine's agy logs on
 # 7 November 2026), so a job would otherwise wait for the stall timer.
 SESSION_EXPIRED = "Refresh token has expired"
+# agy's fast-fail messages for an exhausted balance. These are quota failures
+# (exit 10), but waiting does not help: someone has to add funds or credits.
+_BALANCE_NEEDLES = ("prepaid balance is insufficient", "ai credits balance is too low")
 
 # Lower-case substrings. Each was observed in agy's log, stderr or result,
 # or in docker's error output, unless its comment says otherwise.
@@ -49,10 +52,18 @@ _PATTERNS = (
             SESSION_EXPIRED.lower(),
         ),
     ),
-    # Google's statuses for an exhausted quota, and its HTTP code. agy 1.5.28's
-    # release notes say NON_RETRYABLE_QUOTA_EXCEEDED now fails at once; none of
-    # these has yet been seen from agy here.
-    ("quota", ("resource_exhausted", "non_retryable_quota_exceeded", "code 429")),
+    # Google's statuses for an exhausted quota, its HTTP code, and agy's own
+    # fast-fail quota and balance messages (1.5.16–1.5.28).
+    (
+        "quota",
+        (
+            "resource_exhausted",
+            "non_retryable_quota_exceeded",
+            "code 429",
+            *_BALANCE_NEEDLES,
+            "5-hour usage limit reached",
+        ),
+    ),
     ("model", ("is not recognized as a known model",)),
     (
         "container",
@@ -68,11 +79,13 @@ _PATTERNS = (
 )
 
 ADVICE = {
-    "signin": "agy is not signed in, or the sign-in expired. Sign in with `agy` in a terminal, then resume this job.",
+    "signin": (
+        "agy is not signed in, or the sign-in expired. Run `agy login` (or `agy`) in a terminal, then resume this job."
+    ),
     "licence": (
         f"Google rejected agy's Gemini Enterprise licence ({LICENCE_NOT_VALID}), so agy could not list its "
-        "models. Run `agy` in a terminal, type /logout, sign in again and choose a valid licence, then resume "
-        "this job."
+        "models. Run `agy logout` then `agy login` (or `agy` and `/logout`) in a terminal and choose a valid "
+        "licence, then resume this job."
     ),
     "quota": "Google refused the request for quota. Wait, then resume this job.",
     "container": (
@@ -80,6 +93,23 @@ ADVICE = {
         "rebuild a missing image with containers/build.sh, then start the job again."
     ),
 }
+BALANCE_ADVICE = (
+    "agy's prepaid balance or AI credits ran out, so Google refused the request. Ask the account's "
+    "administrator to add funds or credits, then resume this job."
+)
+
+
+def advice(name: str | None, default: str | None, *texts: str) -> str | None:
+    """The message to show for a failure class, or default when the class has none.
+
+    An exhausted balance is a quota failure whose fix is adding funds, not
+    waiting, so it gets its own advice from the same texts classify read.
+    """
+    if name == "quota":
+        haystack = "\n".join(texts).lower()
+        if any(needle in haystack for needle in _BALANCE_NEEDLES):
+            return BALANCE_ADVICE
+    return ADVICE.get(name or "", default)
 
 
 def classify(outcome_kind: str, *texts: str) -> str:
