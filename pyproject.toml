@@ -34,6 +34,6 @@ dev = [
     "pytest==8.4.2 ; python_full_version < '3.10'",
     "pytest==9.2.0 ; python_full_version >= '3.10'",
     "ruff==0.17.6",
-    "ty==1.1.0",
+    "ty==1.2.0",
     "zizmor==1.33.1 ; python_full_version >= '3.11'",
 ]
