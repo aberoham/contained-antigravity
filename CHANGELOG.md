@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.8.1 (2026-12-20)
+
+### Fixed
+
+- Parsed unversioned Gemini display names in agy's `settings.json` (such as `"Gemini Neon (Medium)"`, `"Gemini Carbon (High)"`, `"Gemini Argon (Medium)"` and `"Gemini Helium (High)"`, plus `(Extra)` alongside `(Extra High)`), so bare-level overrides (`--model low`), `/agy:setup`, and the retired-Argon check keep working after agy dropped `4` from Gemini 4 display names.
+- Resolved `--model helium` and `--model helium-<level>` shorthand to `gemini-helium-<level>` (defaulting to `high`) instead of `gemini-4-helium-medium`.
+
 ## 0.8.0 (2026-12-13)
 
 ### Changed
