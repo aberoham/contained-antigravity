@@ -131,8 +131,10 @@ def settings_model(settings: dict[str, Any]) -> str | None:
         prefix = f"gemini-{version}"
     elif slug in GEMINI_4_FAMILIES:
         prefix = GEMINI_GENERATION
+    elif slug in FAMILY_PREFIXES:
+        prefix = FAMILY_PREFIXES[slug]
     else:
-        prefix = "gemini"
+        return None
     return f"{prefix}-{slug}-{normalized_level}"
 
 
@@ -156,8 +158,9 @@ def resolve_model(
     A bare level (`high`) swaps the level of `current` (a resumed job's
     model) when there is one, otherwise of that default, keeping its family
     and generation; it falls back to Neon when that model has no level. A family (`hydrogen`) or a
-    family and level (`neon-high`) becomes a Gemini 4 ID, which agy rejects
-    if the family does not exist. Anything else, including a full `gemini-`
+    family and level (`neon-high`) becomes a Gemini ID (Gemini 4, except
+    Helium, whose ID has no generation number), which agy rejects if the
+    family does not exist. Anything else, including a full `gemini-`
     ID, passes through unchanged.
     """
     base = caller_model(caller) or settings_model(settings or {})
