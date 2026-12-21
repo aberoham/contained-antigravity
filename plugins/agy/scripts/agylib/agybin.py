@@ -28,10 +28,13 @@ MIN_VERSION_TEXT = ".".join(map(str, MIN_VERSION))
 SKIP_PERMISSIONS_FLAGS = ("--dangerously-skip-permissions",)
 
 GEMINI_GENERATION = "gemini-4"
+GEMINI_4_FAMILIES = frozenset({"neon", "hydrogen", "carbon", "argon"})
+# Model families whose ID omits the generation number (`gemini-helium-high`).
+FAMILY_PREFIXES = {"helium": "gemini"}
 LEVELS = ("low", "medium", "high", "xhigh")
-# Google's default thinking level for each Gemini 4 family, used when
+# Google's default thinking level for each named Gemini family, used when
 # `--model` names a family without a level. Any other family gets medium.
-FAMILY_LEVELS = {"neon": "high", "hydrogen": "high", "carbon": "medium"}
+FAMILY_LEVELS = {"neon": "high", "hydrogen": "high", "carbon": "medium", "helium": "high"}
 # Google deprecated Gemini 4 Argon and routes requests for it to Carbon, at
 # Carbon's rates, from 15 December 2026 (aistudio.google.com/docs/deprecations).
 # Carbon is the slowest family, so a job is refused rather than quietly run there.
@@ -51,10 +54,11 @@ CALLER_MODELS = {
     "opus": "gemini-4-neon-high",
     "fable": "gemini-4-neon-high",
 }
-# agy's settings.json stores the model by display name, such as
-# "Gemini 4 Neon (Medium)" or "Gemini 4 Neon (Extra High)".
-SETTINGS_MODEL = re.compile(r"^Gemini (\d[\d.]*) ([A-Za-z ]+?) \((Low|Medium|High|Extra High|XHigh)\)$")
-_SETTINGS_LEVEL_MAP = {"extra high": "xhigh"}
+# agy's settings.json stores the model by display name, with or without the
+# generation number: "Gemini 4 Neon (Medium)", "Gemini Neon (Medium)",
+# "Gemini Helium (High)", or "Gemini Neon (Extra High)".
+SETTINGS_MODEL = re.compile(r"^Gemini (?:(\d[\d.]*) )?([A-Za-z ]+?) \((Low|Medium|High|Extra High|Extra|XHigh)\)$")
+_SETTINGS_LEVEL_MAP = {"extra high": "xhigh", "extra": "xhigh"}
 _LEVEL_GROUP = "|".join(LEVELS)
 # A model ID that ends in a thinking level, such as gemini-3.1-pro-low.
 LEVELLED_MODEL = re.compile(rf"^(gemini-[\w.-]+)-(?:{_LEVEL_GROUP})$")
@@ -121,8 +125,17 @@ def settings_model(settings: dict[str, Any]) -> str | None:
     if not match:
         return None
     version, family, level = match.groups()
+    slug = family.lower().replace(" ", "-")
     normalized_level = _SETTINGS_LEVEL_MAP.get(level.lower(), level.lower())
-    return f"gemini-{version}-{family.lower().replace(' ', '-')}-{normalized_level}"
+    if version:
+        prefix = f"gemini-{version}"
+    elif slug in GEMINI_4_FAMILIES:
+        prefix = GEMINI_GENERATION
+    elif slug in FAMILY_PREFIXES:
+        prefix = FAMILY_PREFIXES[slug]
+    else:
+        return None
+    return f"{prefix}-{slug}-{normalized_level}"
 
 
 def caller_model(caller: str | None) -> str | None:
@@ -145,8 +158,9 @@ def resolve_model(
     A bare level (`high`) swaps the level of `current` (a resumed job's
     model) when there is one, otherwise of that default, keeping its family
     and generation; it falls back to Neon when that model has no level. A family (`hydrogen`) or a
-    family and level (`neon-high`) becomes a Gemini 4 ID, which agy rejects
-    if the family does not exist. Anything else, including a full `gemini-`
+    family and level (`neon-high`) becomes a Gemini ID (Gemini 4, except
+    Helium, whose ID has no generation number), which agy rejects if the
+    family does not exist. Anything else, including a full `gemini-`
     ID, passes through unchanged.
     """
     base = caller_model(caller) or settings_model(settings or {})
@@ -160,7 +174,8 @@ def resolve_model(
     shorthand = None if lowered.startswith("gemini-") else SHORTHAND.match(lowered)
     if shorthand:
         family, level = shorthand.groups()
-        return f"{GEMINI_GENERATION}-{family}-{level or FAMILY_LEVELS.get(family, DEFAULT_LEVEL)}"
+        prefix = FAMILY_PREFIXES.get(family, GEMINI_GENERATION)
+        return f"{prefix}-{family}-{level or FAMILY_LEVELS.get(family, DEFAULT_LEVEL)}"
     return name
 
 

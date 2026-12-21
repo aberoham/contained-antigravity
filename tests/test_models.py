@@ -15,10 +15,19 @@ NEON_MEDIUM = {"model": "Gemini 4 Neon (Medium)"}
     [
         (None, None, {}, None),
         (None, None, NEON_MEDIUM, "gemini-4-neon-medium"),
+        (None, None, {"model": "Gemini Neon (Medium)"}, "gemini-4-neon-medium"),
+        (None, None, {"model": "Gemini Carbon (High)"}, "gemini-4-carbon-high"),
+        (None, None, {"model": "Gemini Hydrogen (Low)"}, "gemini-4-hydrogen-low"),
+        (None, None, {"model": "Gemini Argon (Medium)"}, "gemini-4-argon-medium"),
+        (None, None, {"model": "Gemini Helium (High)"}, "gemini-helium-high"),
+        (None, None, {"model": "Gemini Helium (Extra High)"}, "gemini-helium-xhigh"),
+        (None, None, {"model": "Gemini Helium (Extra)"}, "gemini-helium-xhigh"),
         (None, None, {"model": "Gemini 4 Neon (Extra High)"}, "gemini-4-neon-xhigh"),
         (None, None, {"model": "Gemini 4 Neon (XHigh)"}, "gemini-4-neon-xhigh"),
         (None, None, {"model": "Gemini 3.8 Flash (High)"}, "gemini-3.8-flash-high"),
         (None, None, {"model": "Orchestrator"}, None),
+        (None, None, {"model": "Gemini Not A Model (High)"}, None),
+        (None, None, {"model": "Gemini Flash (High)"}, None),
         (None, "claude-haiku-5-5", NEON_MEDIUM, "gemini-4-hydrogen-high"),
         (None, "claude-sonnet-5-5", {}, "gemini-4-hydrogen-high"),
         (None, "claude-opus-5-5[1m]", {}, "gemini-4-neon-high"),
@@ -28,8 +37,14 @@ NEON_MEDIUM = {"model": "Gemini 4 Neon (Medium)"}
         ("low", "claude-sonnet-5-5", {}, "gemini-4-hydrogen-low"),
         ("xhigh", None, {"model": "Gemini 4 Carbon (High)"}, "gemini-4-carbon-xhigh"),
         ("low", None, {"model": "Gemini 3.8 Flash (High)"}, "gemini-3.8-flash-low"),
+        ("low", None, {"model": "Gemini Carbon (High)"}, "gemini-4-carbon-low"),
+        ("low", None, {"model": "Gemini Helium (High)"}, "gemini-helium-low"),
         ("high", None, {"model": "Orchestrator"}, "gemini-4-neon-high"),
+        ("low", None, {"model": "Gemini Not A Model (High)"}, "gemini-4-neon-low"),
         ("hydrogen", "claude-fable-5-2", {}, "gemini-4-hydrogen-high"),
+        ("helium", None, {}, "gemini-helium-high"),
+        ("helium-xhigh", None, {}, "gemini-helium-xhigh"),
+        ("Helium-Low", None, {}, "gemini-helium-low"),
         ("carbon-low", None, {}, "gemini-4-carbon-low"),
         ("carbon", None, {}, "gemini-4-carbon-medium"),
         ("gemini-3.1-pro-high", "claude-opus-5-5", {}, "gemini-3.1-pro-high"),
@@ -52,6 +67,7 @@ def test_resolve_model(name, caller, settings, expected):
     ("current", "expected"),
     [
         ("gemini-4-carbon-low", "gemini-4-carbon-high"),
+        ("gemini-helium-low", "gemini-helium-high"),
         ("gemini-3.1-pro-low", "gemini-3.1-pro-high"),
         ("gemini-pro-orchestrator", "gemini-4-neon-high"),
     ],
@@ -150,9 +166,10 @@ def test_a_job_on_argon_is_refused_before_agy_runs(companion, args):
     assert companion.agy_calls() == []
 
 
-def test_agy_settings_on_argon_are_refused(companion, tmp_path):
+@pytest.mark.parametrize("display_name", ["Gemini 4 Argon (Medium)", "Gemini Argon (Medium)"])
+def test_agy_settings_on_argon_are_refused(companion, tmp_path, display_name):
     settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
-    settings.write_text(json.dumps({"model": "Gemini 4 Argon (Medium)"}))
+    settings.write_text(json.dumps({"model": display_name}))
     proc = companion.run("task", "--no-os-sandbox", "do it", check=False)
     assert proc.returncode == 2 and "--model neon" in proc.stderr
     assert companion.agy_calls() == []

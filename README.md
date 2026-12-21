@@ -108,9 +108,9 @@ your request:
   `agy models`. Without it, a new job gets the Gemini model mapped to the
   Claude model you are running (see the table below). If it cannot tell, it
   uses the model set in agy itself, and with none set agy picks. A resumed
-  job keeps its model. A Gemini 4 family on its own gets Google's default
-  level for it (High for Neon and Hydrogen, Medium for Carbon); any other
-  name gets Medium. A level on its own keeps the family of that model, or
+  job keeps its model. A named family on its own gets Google's default
+  level for it (High for Neon, Hydrogen and Helium, Medium for Carbon); any
+  other name gets Medium. A level on its own keeps the family of that model, or
   uses Neon. Gemini 4 Argon is retired, so the plugin refuses it (see
   below).
 - `--background` returns at once. Check on the job with `/agy:status`.
