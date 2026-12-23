@@ -86,7 +86,12 @@ def test_a_second_hung_search_turns_web_search_off_for_the_round_only(companion)
     assert "Web search was turned off partway through this round" in proc.stdout
     message = json.loads(companion.agy_calls()[2]["stdin"])["message"]["content"]
     assert "do not call search_web again" in message
-    proc = companion.run("task", *OPTIONS, "--resume-last", "again", scenario="web")
+    # The fake agy reuses step 1 in every run, and each search keeps its own record.
+    stored = json.loads((companion.job_dir(job["id"]) / "result.json").read_text())
+    searches = [(s["query"], s["outcome"]) for s in stored["web_searches"]]
+    assert searches == [("first query", "unfinished"), ("resumed query", "unfinished"), ("resumed query", "failed")]
+    follow_up = [option for option in OPTIONS if option != "--web"]
+    proc = companion.run("task", *follow_up, "--resume-last", "again", scenario="web")
     assert "search_web: allow" in proc.stdout
 
 
@@ -97,6 +102,43 @@ def test_status_shows_the_running_tool_and_its_age(companion):
     assert "Running now: search_web for " in companion.run("status", job["id"]).stdout
     companion.run("cancel", job["id"])
     assert "Running now" not in companion.run("status", job["id"]).stdout
+
+
+def test_a_resumed_job_does_not_show_the_cancelled_rounds_tools(companion):
+    companion.run("task", *OPTIONS[:-1], "600", "--background", "look", scenario="search-hang")
+    job = companion.wait_for(lambda j: (j.get("progress") or {}).get("active_tools"))
+    companion.run("cancel", job["id"])
+    companion.run(
+        "task", *OPTIONS, "--resume-last", "--background", "--model", "gemini-4-neon-high", "again", scenario="stall"
+    )
+    companion.wait_for(lambda j: j["status"] == "running" and j.get("agy_pid"))
+    assert "Running now" not in companion.run("status", job["id"]).stdout
+
+
+def test_events_already_queued_are_read_before_a_search_is_called_hung(tmp_path):
+    def step(index: int, tool: str, state: str) -> dict:
+        update = {"step_index": index, "step_type": "tool", "tool_name": tool, "state": state}
+        return {"event": "step_update", "step_update": update}
+
+    events = [step(1, "search_web", "ACTIVE"), step(2, "read_file", "ACTIVE"), step(1, "search_web", "DONE")]
+    events.append({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}})
+    script = tmp_path / "all_at_once.py"
+    text = "\n".join(json.dumps(e) for e in events)
+    script.write_text(f"import sys\nsys.stdin.read()\nprint({text!r}, flush=True)\n")
+    waits = iter([1.0, 1.5])  # let everything queue, then pass the limit before the search's end is read
+    outcome = run_turn(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        message="hi",
+        events_path=tmp_path / "e",
+        log_path=tmp_path / "l",
+        stderr_path=tmp_path / "s",
+        stall_seconds=30,
+        deadline=time.monotonic() + 40,
+        on_event=lambda e: time.sleep(next(waits, 0)),
+        search_stall_seconds=1,
+    )
+    assert outcome.kind == "result"
 
 
 def test_hung_searches_do_not_use_up_the_resumes_for_other_stalls():

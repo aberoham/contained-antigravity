@@ -305,7 +305,7 @@ can hang (the longest successful search in 712 jobs took 106 seconds). On a stal
 stops agy and everything agy started, and resumes the same conversation on
 the same model, up to two times. It never moves a job to a lower model: a stall
 is a fault in Google's service, and finishing on a weaker model returned weaker
-work. `/agy:status` shows each stall, and the tool agy is running now with its age.
+work. `/agy:status <job>` shows each stall, and the tool agy is running now with its age.
 
 After a hung search the runner names the query to agy and tells it to go on
 without that result. After a second one it turns web search off for the rest of

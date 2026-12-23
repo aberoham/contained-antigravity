@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 
 - Stopped a hung web search from holding a job for 30 minutes. agy puts no time limit on `search_web`, and the runner gave it the 30-minute limit meant for long commands. A search now gets 180 seconds from its own start, even while other tools report progress; other tools keep the 30-minute limit.
 - After a hung search, agy is told which query hung and to continue without it. After a second one in a round, web search is turned off for the rest of that round, and the result says so. Hung searches no longer use up the two resumes kept for other stalls.
-- `/agy:status`, and the message a waiting command prints when the job is still running, show the tool agy is running and for how long. A stall's reason names the tool.
+- `/agy:status <job>`, and the message a waiting command prints when the job is still running, show the tool agy is running and for how long. A stall's reason names the tool.
 
 ## 0.8.1 (2026-12-21)
 

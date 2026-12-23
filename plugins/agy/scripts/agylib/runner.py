@@ -227,13 +227,12 @@ def _follow(
                         active_tools.pop(index, None)
             if now > deadline:
                 return TurnOutcome("timeout", "job exceeded its time limit", result)
-            if result is None:
-                # Timed from the search's own start, because another tool's
-                # events would otherwise hide a search that never returns.
-                for tool in active_tools.values():
-                    if tool.name == WEB_SEARCH_TOOL and now - tool.started > search_stall_seconds:
-                        detail = f"{WEB_SEARCH_TOOL} did not return within {int(search_stall_seconds)} s"
-                        return TurnOutcome("stall", detail, None, hung_search=tool.query)
+            hung = _hung_search(active_tools, now, search_stall_seconds)
+            # Events already queued may hold the search's end or the result, so
+            # they are read first, but not for ever if agy keeps emitting them.
+            if hung and result is None and (lines.empty() or now - hung.started > search_stall_seconds + 10):
+                detail = f"{WEB_SEARCH_TOOL} did not return within {int(search_stall_seconds)} s"
+                return TurnOutcome("stall", detail, None, hung_search=hung.query)
             limit = tool_stall_seconds if active_tools else stall_seconds
             if now - last_event > limit:
                 detail = f"no agy progress for {int(limit)} s"
@@ -275,6 +274,18 @@ def _follow(
     if result is not None:
         return TurnOutcome("result", str(result.get("status", "")), result)
     return TurnOutcome("exited", f"agy exited with code {proc.returncode} and no result", None)
+
+
+def _hung_search(active_tools: dict[int, ActiveTool], now: float, limit: float) -> ActiveTool | None:
+    """A web search that has run past limit, if any.
+
+    It is timed from its own start, because another tool's events would
+    otherwise hide a search that never returns.
+    """
+    for tool in active_tools.values():
+        if tool.name == WEB_SEARCH_TOOL and now - tool.started > limit:
+            return tool
+    return None
 
 
 LOG_TAIL_CHARS = 512
@@ -554,16 +565,25 @@ class JobRunner:
             )
         return command
 
-    def _clear_active_tools(self) -> None:
-        """Forget the stopped turn's tools, so status does not show them as still running."""
+    def _forget_turn_steps(self) -> None:
+        """Drop the ended turn's step records: status must not show its tools as
+        running, and a step number used again must not alter an earlier search."""
         self._active_tools = {}
+        self._searches_by_step = {}
         self.progress["active_tools"] = []
         self._save_progress(force=True)
 
     def _stop_web_search(self) -> None:
-        """Refuse further searches in this round. The next round writes its own policy."""
+        """Refuse further searches in this round. The next round writes its own policy.
+
+        The file is rewritten in place, not replaced: a container started
+        within a second of a replacement can find no file at the mount (seen
+        under Colima on 23 December 2026), and the hook would then refuse every
+        tool. agy has stopped, so nothing reads the file half-written.
+        """
         path = self.dir / container.POLICY_FILE
-        write_json(path, dict(read_json(path, {}), web=False, web_stopped=True))
+        policy = dict(read_json(path, {}), web=False, web_stopped=True)
+        path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
 
     def _message_after_stall(self, outcome: TurnOutcome) -> str:
         if outcome.hung_search is None:
@@ -637,7 +657,7 @@ class JobRunner:
                 on_start=self._record_agy_pid,
                 on_stop=self._stop_container,
             )
-            self._clear_active_tools()
+            self._forget_turn_steps()
             # A finished turn reports its total; an interrupted one only its steps.
             turn_usage = (outcome.result or {}).get("usage") or self.step_usage
             for key, value in turn_usage.items():
