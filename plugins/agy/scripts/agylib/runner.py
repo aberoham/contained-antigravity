@@ -581,20 +581,9 @@ class JobRunner:
         self._save_progress(force=True)
 
     def _stop_web_search(self) -> None:
-        """Refuse further searches in this round. The next round writes its own policy.
-
-        A container job's file is rewritten in place: a container started
-        within a second of a replacement can find no file at the mount (seen
-        under Colima on 23 December 2026), and the hook would then refuse every
-        tool. A host job's file is replaced, because agy can write to the job
-        directory there and a write in place would follow a link it left.
-        """
-        path = self.dir / container.POLICY_FILE
-        policy = dict(read_json(path, {}), web=False, web_stopped=True)
-        if self.job.get("isolation") == "container":
-            path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
-        else:
-            write_json(path, policy)
+        """Refuse further searches in this round. The next round writes its own policy."""
+        policy = dict(read_json(self.dir / container.POLICY_FILE, {}), web=False, web_stopped=True)
+        container.rewrite_policy(self.dir, policy, self.job.get("isolation"))
 
     def _message_after_stall(self, outcome: TurnOutcome) -> str:
         if outcome.hung_search is None:

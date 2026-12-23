@@ -819,7 +819,7 @@ def continue_job(
                 ),
             )
             raise
-    write_json(job_dir / "policy.json", policy_for(record))
+    container.rewrite_policy(job_dir, policy_for(record), record.get("isolation"))
     (job_dir / "next-message.md").write_text(message, encoding="utf-8")
     spawn_worker(store, job_id)
     return wait_or_report(store, job_id, args)

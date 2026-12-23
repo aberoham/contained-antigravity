@@ -212,6 +212,12 @@ def test_web_search_turned_off_mid_round_reaches_the_next_container(image, scrat
     assert job["status"] == "completed", proc.stdout + proc.stderr
     assert len(job["rounds"][0]["stalls"]) == 2
     assert f"search_web: {WEB_STOPPED_REASON}" in proc.stdout
+    # The next round has web search on again: it hangs twice more before the
+    # refusal, where a container without the policy would refuse the first call.
+    proc = _companion(scratch, repo, "task", "--resume-last", "--read-only", "again")
+    _, job = _job(scratch)
+    assert job["status"] == "completed", proc.stdout + proc.stderr
+    assert len(job["rounds"][1]["stalls"]) == 2
 
 
 def test_cancel_removes_a_running_container(image, scratch):
