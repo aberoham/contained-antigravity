@@ -789,7 +789,9 @@ def continue_job(
             record["json_schema"] = str(PLUGIN_ROOT / "schemas" / "review-output.schema.json")
         record["generation"] = int(record.get("generation") or 1) + 1
         record.update({"pid": None, "agy_pid": None})
-        record.pop("progress", None)  # the earlier round's, which may name tools a cancel stopped
+        # A cancelled round leaves its running tools and stalls, which are not this round's.
+        record.pop("progress", None)
+        record.pop("current_stalls", None)
 
     record = store.update(job_id, mutate)
     for raw in dropped_dirs:

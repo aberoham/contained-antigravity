@@ -188,6 +188,7 @@ def _follow(
 
     last_event = time.monotonic()
     active_tools: dict[int, ActiveTool] = {}
+    unread: int | None = None  # events still to read before a search is called hung
     result: dict[str, Any] | None = None
     log_tail = ""
     log_outcome: TurnOutcome | None = None
@@ -229,8 +230,14 @@ def _follow(
                 return TurnOutcome("timeout", "job exceeded its time limit", result)
             hung = _hung_search(active_tools, now, search_stall_seconds)
             # Events already queued may hold the search's end or the result, so
-            # they are read first, but not for ever if agy keeps emitting them.
-            if hung and result is None and (lines.empty() or now - hung.started > search_stall_seconds + 10):
+            # those are read first; ones that arrive later do not extend the wait.
+            if hung is None:
+                unread = None
+            elif unread is None:
+                unread = lines.qsize()
+            else:
+                unread -= 1
+            if hung and result is None and (lines.empty() or (unread or 0) <= 0):
                 detail = f"{WEB_SEARCH_TOOL} did not return within {int(search_stall_seconds)} s"
                 return TurnOutcome("stall", detail, None, hung_search=hung.query)
             limit = tool_stall_seconds if active_tools else stall_seconds
@@ -576,14 +583,18 @@ class JobRunner:
     def _stop_web_search(self) -> None:
         """Refuse further searches in this round. The next round writes its own policy.
 
-        The file is rewritten in place, not replaced: a container started
+        A container job's file is rewritten in place: a container started
         within a second of a replacement can find no file at the mount (seen
         under Colima on 23 December 2026), and the hook would then refuse every
-        tool. agy has stopped, so nothing reads the file half-written.
+        tool. A host job's file is replaced, because agy can write to the job
+        directory there and a write in place would follow a link it left.
         """
         path = self.dir / container.POLICY_FILE
         policy = dict(read_json(path, {}), web=False, web_stopped=True)
-        path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
+        if self.job.get("isolation") == "container":
+            path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
+        else:
+            write_json(path, policy)
 
     def _message_after_stall(self, outcome: TurnOutcome) -> str:
         if outcome.hung_search is None:

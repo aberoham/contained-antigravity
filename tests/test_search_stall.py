@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from agylib import render
 from agylib.policy import WEB_STOPPED_REASON, decide
 from agylib.runner import DEFAULT_SEARCH_STALL_SECONDS, DEFAULT_TOOL_STALL_SECONDS, JobRunner, TurnOutcome, run_turn
@@ -115,7 +116,8 @@ def test_a_resumed_job_does_not_show_the_cancelled_rounds_tools(companion):
     assert "Running now" not in companion.run("status", job["id"]).stdout
 
 
-def test_events_already_queued_are_read_before_a_search_is_called_hung(tmp_path):
+@pytest.mark.parametrize("read_delay", [1.5, 13])
+def test_events_already_queued_are_read_before_a_search_is_called_hung(tmp_path, read_delay):
     def step(index: int, tool: str, state: str) -> dict:
         update = {"step_index": index, "step_type": "tool", "tool_name": tool, "state": state}
         return {"event": "step_update", "step_update": update}
@@ -125,7 +127,7 @@ def test_events_already_queued_are_read_before_a_search_is_called_hung(tmp_path)
     script = tmp_path / "all_at_once.py"
     text = "\n".join(json.dumps(e) for e in events)
     script.write_text(f"import sys\nsys.stdin.read()\nprint({text!r}, flush=True)\n")
-    waits = iter([1.0, 1.5])  # let everything queue, then pass the limit before the search's end is read
+    waits = iter([1.0, read_delay])  # let everything queue, then pass the limit before the search's end is read
     outcome = run_turn(
         [sys.executable, str(script)],
         cwd=tmp_path,
@@ -152,6 +154,17 @@ def test_hung_searches_do_not_use_up_the_resumes_for_other_stalls():
     assert not runner._may_resume(stall, 4, 2)
     assert not runner._may_resume(hung, 4, 2)  # hung although searches are refused
     assert not runner._may_resume(TurnOutcome("timeout", "", None), 0, 2)
+
+
+def test_a_host_policy_rewrite_does_not_follow_a_link(tmp_path):
+    target = tmp_path / "users-file.json"
+    target.write_text('{"kind": "task"}')
+    (tmp_path / "policy.json").symlink_to(target)
+    runner = JobRunner.__new__(JobRunner)
+    runner.dir, runner.job = tmp_path, {"isolation": "host"}
+    runner._stop_web_search()
+    assert target.read_text() == '{"kind": "task"}'
+    assert json.loads((tmp_path / "policy.json").read_text())["web_stopped"] is True
 
 
 def test_policy_says_why_a_stopped_search_is_refused():
