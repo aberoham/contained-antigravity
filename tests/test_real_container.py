@@ -17,6 +17,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from agylib.policy import WEB_STOPPED_REASON
 from agylib.state import ACTIVE_STATUSES
 from conftest import COMPANION, git
 
@@ -194,6 +195,29 @@ def test_a_stall_logged_after_a_resume_is_seen_in_a_real_container(image, scratc
     assert len(stalls) == 2
     # The event timer is 600 s, so only each run's log can have reported its stall.
     assert all(s["reason"].startswith("agy log:") for s in stalls)
+
+
+def test_web_search_turned_off_mid_round_reaches_the_next_container(image, scratch):
+    # The worker rewrites the policy file just before it starts the next
+    # container, which must see the new one: a missing file refuses every tool.
+    repo = scratch / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "stats.py").write_text("x\n")
+    git(repo, "add", ".")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    options = ("--isolation", "container", "--read-only", "--web", "--search-stall-seconds", "3")
+    proc = _companion(scratch, repo, "task", *options, "probe-search-hang")
+    _, job = _job(scratch)
+    assert job["status"] == "completed", proc.stdout + proc.stderr
+    assert len(job["rounds"][0]["stalls"]) == 2
+    assert f"search_web: {WEB_STOPPED_REASON}" in proc.stdout
+    # The next round has web search on again: it hangs twice more before the
+    # refusal, where a container without the policy would refuse the first call.
+    proc = _companion(scratch, repo, "task", "--resume-last", "--read-only", "again")
+    _, job = _job(scratch)
+    assert job["status"] == "completed", proc.stdout + proc.stderr
+    assert len(job["rounds"][1]["stalls"]) == 2
 
 
 def test_cancel_removes_a_running_container(image, scratch):

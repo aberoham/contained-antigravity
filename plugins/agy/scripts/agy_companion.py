@@ -399,6 +399,8 @@ def start_job(
         raise
     if args.stall_seconds:
         record["stall_seconds"] = args.stall_seconds
+    if args.search_stall_seconds:
+        record["search_stall_seconds"] = args.search_stall_seconds
     if getattr(args, "codex", False):
         record["client"] = "codex"
     record.update(extra or {})
@@ -787,6 +789,9 @@ def continue_job(
             record["json_schema"] = str(PLUGIN_ROOT / "schemas" / "review-output.schema.json")
         record["generation"] = int(record.get("generation") or 1) + 1
         record.update({"pid": None, "agy_pid": None})
+        # A cancelled round leaves its running tools and stalls, which are not this round's.
+        record.pop("progress", None)
+        record.pop("current_stalls", None)
 
     record = store.update(job_id, mutate)
     for raw in dropped_dirs:
@@ -814,7 +819,7 @@ def continue_job(
                 ),
             )
             raise
-    write_json(job_dir / "policy.json", policy_for(record))
+    container.rewrite_policy(job_dir, policy_for(record), record.get("isolation"))
     (job_dir / "next-message.md").write_text(message, encoding="utf-8")
     spawn_worker(store, job_id)
     return wait_or_report(store, job_id, args)
@@ -1159,6 +1164,7 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--wait", action="store_true", help="wait for the result (the default)")
     parser.add_argument("--wait-seconds", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--stall-seconds", type=float, help=argparse.SUPPRESS)
+    parser.add_argument("--search-stall-seconds", type=float, help=argparse.SUPPRESS)
     parser.add_argument("--no-os-sandbox", action="store_true", help="host mode: do not wrap agy in sandbox-exec")
     parser.add_argument(
         "--isolation",

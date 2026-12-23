@@ -32,6 +32,17 @@ def elapsed(job: dict[str, Any]) -> str:
     return f"{minutes}m{seconds:02d}s"
 
 
+def _running_tools(progress: dict[str, Any]) -> str:
+    """The tools agy is running now and for how long, or an empty string."""
+    now = parse_iso(now_iso())
+    parts = []
+    for tool in progress.get("active_tools") or []:
+        started = parse_iso(tool.get("started_at"))
+        age = f" for {max(int((now - started).total_seconds()), 0)} s" if now and started else ""
+        parts.append(f"{tool.get('name')}{age}")
+    return ", ".join(parts)
+
+
 def _stall_count(job: dict[str, Any]) -> int:
     rounds = job.get("rounds") or []
     return sum(len(r.get("stalls") or []) for r in rounds) + len(job.get("current_stalls") or [])
@@ -103,6 +114,10 @@ def job_detail(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
             f"Progress: step {progress.get('steps')}, {progress.get('tools')} tool calls, "
             f"last tool {progress.get('last_tool') or '-'}"
         )
+        # A cancelled job's record can still hold the tools it was running.
+        running = _running_tools(progress) if job.get("status") in ("running", "resuming") else ""
+        if running:
+            lines.append(f"Running now: {running}")
     for stall in job.get("current_stalls") or []:
         lines.append(
             f"Stall: {model_label(stall.get('model'))} at {stall.get('at')}: {stall.get('reason')}; "
@@ -240,6 +255,8 @@ def _web_lines(stored: dict[str, Any]) -> list[str]:
         if search.get("error"):
             line += " (" + json.dumps(str(search["error"]))[1:-1] + ")"
         lines.append(line)
+    if stored.get("web_stopped"):
+        lines.append("Web search was turned off partway through this round because searches stopped returning.")
     if not counts["ran"]:
         lines.append("No search in this round was reported as successful.")
     return lines

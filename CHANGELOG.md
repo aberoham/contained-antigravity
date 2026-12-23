@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.8.2 (2026-12-23)
+
+### Fixed
+
+- Stopped a hung web search from holding a job for 30 minutes. agy puts no time limit on `search_web`, and the runner gave it the 30-minute limit meant for long commands. A search now gets 180 seconds from its own start, even while other tools report progress; other tools keep the 30-minute limit.
+- After a hung search, agy is told which queries did not finish, which other tools were stopped with them, and to continue without the results. After a second one in a round, web search is turned off for the rest of that round, and the result says so. Hung searches no longer use up the two resumes kept for other stalls.
+- `/agy:status <job>`, and the message a waiting command prints when the job is still running, show the tool agy is running and for how long. A stall's reason names the tool.
+- A container job's next round rewrites its policy file in place. Under Colima, a container started within a second of the file's replacement could find no policy, and the hook then refused every tool.
+
 ## 0.8.1 (2026-12-21)
 
 ### Fixed
