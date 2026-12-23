@@ -399,6 +399,8 @@ def start_job(
         raise
     if args.stall_seconds:
         record["stall_seconds"] = args.stall_seconds
+    if args.search_stall_seconds:
+        record["search_stall_seconds"] = args.search_stall_seconds
     if getattr(args, "codex", False):
         record["client"] = "codex"
     record.update(extra or {})
@@ -1159,6 +1161,7 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--wait", action="store_true", help="wait for the result (the default)")
     parser.add_argument("--wait-seconds", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--stall-seconds", type=float, help=argparse.SUPPRESS)
+    parser.add_argument("--search-stall-seconds", type=float, help=argparse.SUPPRESS)
     parser.add_argument("--no-os-sandbox", action="store_true", help="host mode: do not wrap agy in sandbox-exec")
     parser.add_argument(
         "--isolation",

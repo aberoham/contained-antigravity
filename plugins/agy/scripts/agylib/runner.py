@@ -2,7 +2,8 @@
 
 agy can stall on a model for minutes: its log shows "stream idle timeout"
 while it retries quietly. The worker treats that log line, or a long
-gap with no stream event, as a stall. It stops agy and resumes the same
+gap with no stream event, as a stall. A web search that does not return within
+its own, shorter limit is a stall too. The worker stops agy and resumes the same
 conversation on the same model. A stall is a service fault, not a sign that the
 model is wrong for the task, so the job never changes model on its own.
 """
@@ -30,6 +31,12 @@ DEFAULT_STALL_SECONDS = 330  # agy's own idle timeout returned to 5 minutes in 1
 # While a tool step is ACTIVE the stream is silent until the tool finishes
 # (a hook or a long command), so allow much longer before calling it a stall.
 DEFAULT_TOOL_STALL_SECONDS = 1800
+# agy sets no timeout on a web search, so one that hangs would otherwise get the
+# limit above. In 712 jobs up to 23 December 2026 the longest of 1,382
+# successful searches took 106 s.
+DEFAULT_SEARCH_STALL_SECONDS = 180
+# After this many hung searches in a round, the round goes on without web search.
+MAX_SEARCH_STALLS = 2
 STOP_GRACE_SECONDS = 10
 DEFAULT_MAX_STALL_RESUMES = 2
 DEFAULT_MAX_MINUTES = 60
@@ -43,10 +50,38 @@ CONTINUE_AFTER_STALL = (
 )
 
 
+def _continue_after_search_stall(query: str, web_stopped: bool) -> str:
+    """The message that resumes agy after a web search hung."""
+    advice = (
+        "Web search is now off for the rest of this round, so do not call search_web again."
+        if web_stopped
+        else "Do not repeat that search."
+    )
+    return (
+        "Your previous attempt stopped because a web search did not return. The query was "
+        f"{json.dumps(query[:300])}. {advice} Continue the same task from where you stopped, "
+        "without that search's result, and give the complete final answer. Say in it what you "
+        "could not check because the search failed."
+    )
+
+
 class TurnOutcome(NamedTuple):
     kind: str  # "result", "stall", "exited", "timeout", "signin"
     detail: str
     result: dict[str, Any] | None
+    hung_search: str | None = None  # the query, when a web search caused the stall
+
+
+class ActiveTool(NamedTuple):
+    """A tool step agy has started and not yet reported as finished."""
+
+    name: str
+    query: str
+    started: float  # time.monotonic()
+
+
+def _search_query(params: dict[str, Any]) -> str:
+    return str(params.get("query") or params.get("Query") or "")
 
 
 def _reader(stream: Any, sink: queue.Queue) -> None:
@@ -90,6 +125,7 @@ def run_turn(
     on_event: Callable[[dict[str, Any]], None],
     env: dict[str, str] | None = None,
     tool_stall_seconds: float = DEFAULT_TOOL_STALL_SECONDS,
+    search_stall_seconds: float = DEFAULT_SEARCH_STALL_SECONDS,
     on_start: Callable[[int], None] | None = None,
     on_stop: Callable[[], None] | None = None,
 ) -> TurnOutcome:
@@ -112,7 +148,16 @@ def run_turn(
         if on_start:
             on_start(proc.pid)
         return _follow(
-            proc, message, events_path, log_path, log_offset, stall_seconds, tool_stall_seconds, deadline, on_event
+            proc,
+            message,
+            events_path,
+            log_path,
+            log_offset,
+            stall_seconds,
+            tool_stall_seconds,
+            search_stall_seconds,
+            deadline,
+            on_event,
         )
     finally:
         _stop(proc)
@@ -128,6 +173,7 @@ def _follow(
     log_offset: int,
     stall_seconds: float,
     tool_stall_seconds: float,
+    search_stall_seconds: float,
     deadline: float,
     on_event: Callable[[dict[str, Any]], None],
 ) -> TurnOutcome:
@@ -141,7 +187,7 @@ def _follow(
     threading.Thread(target=_reader, args=(proc.stdout, lines), daemon=True).start()
 
     last_event = time.monotonic()
-    active_tools: set[int] = set()
+    active_tools: dict[int, ActiveTool] = {}
     result: dict[str, Any] | None = None
     log_tail = ""
     log_outcome: TurnOutcome | None = None
@@ -174,14 +220,26 @@ def _follow(
                 if step.get("step_type") == "tool":
                     index = int(step.get("step_index") or 0)
                     if step.get("state") == "ACTIVE":
-                        active_tools.add(index)
+                        params = (step.get("tool_info") or {}).get("parameters") or {}
+                        tool = ActiveTool(str(step.get("tool_name") or "tool"), _search_query(params), now)
+                        active_tools.setdefault(index, tool)
                     else:
-                        active_tools.discard(index)
+                        active_tools.pop(index, None)
             if now > deadline:
                 return TurnOutcome("timeout", "job exceeded its time limit", result)
+            if result is None:
+                # Timed from the search's own start, because another tool's
+                # events would otherwise hide a search that never returns.
+                for tool in active_tools.values():
+                    if tool.name == WEB_SEARCH_TOOL and now - tool.started > search_stall_seconds:
+                        detail = f"{WEB_SEARCH_TOOL} did not return within {int(search_stall_seconds)} s"
+                        return TurnOutcome("stall", detail, None, hung_search=tool.query)
             limit = tool_stall_seconds if active_tools else stall_seconds
             if now - last_event > limit:
-                return TurnOutcome("stall", f"no agy progress for {int(limit)} s", result)
+                detail = f"no agy progress for {int(limit)} s"
+                if active_tools:
+                    detail += " while running " + ", ".join(sorted({t.name for t in active_tools.values()}))
+                return TurnOutcome("stall", detail, result)
             chunk, log_offset = _read_log_chunk(log_path, log_offset)
             if chunk and log_outcome is None:
                 # The previous read's tail is searched again, so a line split
@@ -339,6 +397,8 @@ class JobRunner:
         # rather than from the hook log, which a container job may write.
         self.web_searches: list[dict[str, str]] = []
         self._searches_by_step: dict[Any, dict[str, str]] = {}
+        self.search_stalls = 0
+        self._active_tools: dict[Any, dict[str, str]] = {}  # for status: name and start time
         self.step_usage: dict[str, int] = {}
         self.stderr_path = self.dir / "agy.stderr.txt"
         self.stderr_start = 0
@@ -363,7 +423,7 @@ class JobRunner:
         key = (step.get("conversation_id"), step.get("step_index"))
         search = self._searches_by_step.get(key)
         if search is None or search["outcome"] != "unfinished":
-            search = {"query": str(params.get("query") or params.get("Query") or ""), "outcome": "unfinished"}
+            search = {"query": _search_query(params), "outcome": "unfinished"}
             self._searches_by_step[key] = search
             self.web_searches.append(search)
         state = step.get("state")
@@ -396,6 +456,12 @@ class JobRunner:
             info = step.get("tool_info") or {}
             params = info.get("parameters") or {}
             self.progress["last_tool"] = name
+            key = (step.get("conversation_id"), step.get("step_index"))
+            if step.get("state") == "ACTIVE":
+                self._active_tools.setdefault(key, {"name": str(name or "tool"), "started_at": now_iso()})
+            else:
+                self._active_tools.pop(key, None)
+            self.progress["active_tools"] = list(self._active_tools.values())
             if step.get("state") == "DONE":
                 self.progress["tools"] += 1
                 path = params.get("Path") or params.get("TargetFile")
@@ -488,6 +554,36 @@ class JobRunner:
             )
         return command
 
+    def _clear_active_tools(self) -> None:
+        """Forget the stopped turn's tools, so status does not show them as still running."""
+        self._active_tools = {}
+        self.progress["active_tools"] = []
+        self._save_progress(force=True)
+
+    def _stop_web_search(self) -> None:
+        """Refuse further searches in this round. The next round writes its own policy."""
+        path = self.dir / container.POLICY_FILE
+        write_json(path, dict(read_json(path, {}), web=False, web_stopped=True))
+
+    def _message_after_stall(self, outcome: TurnOutcome) -> str:
+        if outcome.hung_search is None:
+            return CONTINUE_AFTER_STALL
+        # Capped, so a hang despite the refusal counts as an ordinary stall.
+        self.search_stalls = min(self.search_stalls + 1, MAX_SEARCH_STALLS)
+        web_stopped = self.search_stalls >= MAX_SEARCH_STALLS
+        if web_stopped:
+            self._stop_web_search()
+        return _continue_after_search_stall(outcome.hung_search, web_stopped)
+
+    def _may_resume(self, outcome: TurnOutcome, stalls: int, max_resumes: int) -> bool:
+        """Whether to resume after a stall. Hung searches have their own allowance,
+        so they do not use up the resumes kept for a stalled model."""
+        if outcome.kind != "stall":
+            return False
+        if outcome.hung_search is not None and self.search_stalls < MAX_SEARCH_STALLS:
+            return True
+        return stalls - self.search_stalls < max_resumes
+
     def run(self) -> dict[str, Any]:
         message = (self.dir / "next-message.md").read_text(encoding="utf-8")
         model = self.job.get("model")
@@ -537,9 +633,11 @@ class JobRunner:
                 on_event=self.on_event,
                 env=env,
                 tool_stall_seconds=float(self.job.get("tool_stall_seconds", DEFAULT_TOOL_STALL_SECONDS)),
+                search_stall_seconds=float(self.job.get("search_stall_seconds", DEFAULT_SEARCH_STALL_SECONDS)),
                 on_start=self._record_agy_pid,
                 on_stop=self._stop_container,
             )
+            self._clear_active_tools()
             # A finished turn reports its total; an interrupted one only its steps.
             turn_usage = (outcome.result or {}).get("usage") or self.step_usage
             for key, value in turn_usage.items():
@@ -548,17 +646,18 @@ class JobRunner:
             if self.leftover_container:
                 break  # no further turn while the last container may still be running
             conversation = self.job.get("conversation_id") or conversation
-            if outcome.kind == "stall" and conversation and len(round_record["stalls"]) < max_resumes:
+            if conversation and self._may_resume(outcome, len(round_record["stalls"]), max_resumes):
                 round_record["stalls"].append(
                     {"at": now_iso(), "model": model, "reason": outcome.detail, "resumed_on": model}
                 )
+                message = self._message_after_stall(outcome)
+                cause = "web search hung" if outcome.hung_search is not None else "stalled"
                 update = {
                     "status": "resuming",
-                    "phase": f"stalled on {model or 'agy default'}; resuming on the same model",
+                    "phase": f"{cause} on {model or 'agy default'}; resuming on the same model",
                     "current_stalls": list(round_record["stalls"]),
                 }
                 self.store.update(self.job_id, lambda r, u=update: r.update(u))
-                message = CONTINUE_AFTER_STALL
                 continue
             break
 
@@ -596,6 +695,7 @@ class JobRunner:
             "queued_commands": commands,
             "web": bool(self.job.get("web")),
             "web_searches": self.web_searches,
+            "web_stopped": self.search_stalls >= MAX_SEARCH_STALLS,
         }
         round_record["web_searches"] = len(self.web_searches)
         error = None

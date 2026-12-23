@@ -513,6 +513,28 @@ def main() -> int:
         result(conversation, "; ".join(replies))
         return 0
 
+    if scenario == "search-hang":
+        # A search that never returns while another tool keeps reporting. A
+        # resumed run searches again only with FAKE_AGY_STALL_RESUMES.
+        resumed = message.startswith("Your previous attempt stopped because a web search did not return")
+        params = {"query": "resumed query" if resumed else "first query"}
+        if resumed and not os.environ.get("FAKE_AGY_STALL_RESUMES"):
+            result(conversation, "Finished without the search.")
+            return 0
+        decision = run_hook(cwd, conversation, brain, "search_web", params)
+        if decision.get("decision") == "deny":
+            tool_step(conversation, 1, "search_web", params, decision)
+            result(conversation, f"search_web: {decision.get('reason')}")
+            return 0
+        step = {"conversation_id": conversation, "step_index": 1, "state": "ACTIVE", "step_type": "tool"}
+        info = {"name": "search_web", "parameters": params}
+        emit({"event": "step_update", "step_update": dict(step, tool_name="search_web", tool_info=info)})
+        index = 2
+        while True:
+            tool_step(conversation, index, "read_file", {"Path": str(cwd / "stats.py")}, {"decision": "allow"})
+            index += 1
+            time.sleep(0.5)
+
     if scenario == "permission-denied":
         params = {"CommandLine": "npm test"}
         base = {"conversation_id": conversation, "step_index": 1, "step_type": "tool", "tool_name": "run_command"}
