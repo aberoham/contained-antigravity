@@ -307,8 +307,8 @@ the same model, up to two times. It never moves a job to a lower model: a stall
 is a fault in Google's service, and finishing on a weaker model returned weaker
 work. `/agy:status <job>` shows each stall, and the tool agy is running now with its age.
 
-After a hung search the runner names the query to agy and tells it to go on
-without that result. After a second one it turns web search off for the rest of
+After a hung search the runner names the unfinished queries to agy, and any
+other tools it stopped with them, and tells it to go on without those results. After a second one it turns web search off for the rest of
 the round and the result says so; the job's next round has it on again. Hung
 searches do not count towards the two resumes for other stalls.
 

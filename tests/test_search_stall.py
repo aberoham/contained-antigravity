@@ -47,9 +47,37 @@ def _turn(tmp_path: Path, tool: str, seconds_active: float, search_limit: float 
 def test_a_silent_search_is_stopped_at_the_search_limit(tmp_path):
     started = time.monotonic()
     outcome = _turn(tmp_path, "search_web", 30, search_limit=1)
-    assert outcome.kind == "stall" and outcome.hung_search == "q"
+    assert outcome.kind == "stall" and outcome.hung_searches == ("q",)
     assert outcome.detail == "search_web did not return within 1 s"
     assert time.monotonic() - started < 15
+
+
+def test_agy_is_told_of_every_unfinished_search_and_interrupted_tool(tmp_path):
+    def active(index: int, tool: str, query: str) -> str:
+        info = {"parameters": {"query": query}}
+        update = {"step_index": index, "step_type": "tool", "tool_name": tool, "state": "ACTIVE", "tool_info": info}
+        return json.dumps({"event": "step_update", "step_update": update})
+
+    lines = "\n".join([active(1, "search_web", "A"), active(2, "search_web", "B"), active(3, "run_command", "")])
+    script = tmp_path / "three_tools.py"
+    script.write_text(f"import sys, time\nsys.stdin.read()\nprint({lines!r}, flush=True)\ntime.sleep(30)\n")
+    outcome = run_turn(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        message="hi",
+        events_path=tmp_path / "e",
+        log_path=tmp_path / "l",
+        stderr_path=tmp_path / "s",
+        stall_seconds=30,
+        deadline=time.monotonic() + 40,
+        on_event=lambda e: None,
+        search_stall_seconds=1,
+    )
+    assert outcome.hung_searches == ("A", "B") and outcome.interrupted == ("run_command",)
+    runner = JobRunner.__new__(JobRunner)
+    runner.search_stalls = 0
+    message = runner._message_after_stall(outcome)
+    assert '"A", "B"' in message and "stopped too: run_command. Do not assume they finished" in message
 
 
 def test_a_silent_command_keeps_the_longer_tool_limit(tmp_path):
@@ -60,7 +88,7 @@ def test_a_silent_command_keeps_the_longer_tool_limit(tmp_path):
 
 def test_a_stalled_command_is_named_in_the_reason(tmp_path):
     outcome = _turn(tmp_path, "run_command", 30, tool_limit=1)
-    assert outcome.kind == "stall" and outcome.hung_search is None
+    assert outcome.kind == "stall" and not outcome.hung_searches
     assert outcome.detail == "no agy progress for 1 s while running run_command"
 
 
@@ -75,7 +103,7 @@ def test_a_hung_search_is_caught_behind_other_tools_and_named_on_resume(companio
     (stall,) = companion.job()["rounds"][0]["stalls"]
     assert stall["reason"] == "search_web did not return within 3 s"
     message = json.loads(companion.agy_calls()[1]["stdin"])["message"]["content"]
-    assert '"first query"' in message and "Do not repeat that search" in message
+    assert '"first query"' in message and "Do not repeat any query listed here" in message
     assert "turned off partway" not in proc.stdout
 
 
@@ -146,7 +174,7 @@ def test_events_already_queued_are_read_before_a_search_is_called_hung(tmp_path,
 def test_hung_searches_do_not_use_up_the_resumes_for_other_stalls():
     runner = JobRunner.__new__(JobRunner)
     stall = TurnOutcome("stall", "no agy progress", None)
-    hung = stall._replace(hung_search="q")
+    hung = stall._replace(hung_searches=("q",))
     runner.search_stalls = 0
     assert runner._may_resume(hung, 2, 2)  # after two model stalls
     runner.search_stalls = 2

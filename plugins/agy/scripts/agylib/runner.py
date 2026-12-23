@@ -50,17 +50,28 @@ CONTINUE_AFTER_STALL = (
 )
 
 
-def _continue_after_search_stall(query: str, web_stopped: bool) -> str:
-    """The message that resumes agy after a web search hung."""
+def _continue_after_search_stall(queries: list[str], interrupted: list[str], web_stopped: bool) -> str:
+    """The message that resumes agy after a web search hung.
+
+    It names every unfinished search, and the other tools that were stopped
+    with it, which agy could otherwise take to have finished.
+    """
     advice = (
         "Web search is now off for the rest of this round, so do not call search_web again."
         if web_stopped
-        else "Do not repeat that search."
+        else "Do not repeat any query listed here."
+    )
+    listed = ", ".join(json.dumps(query[:300]) for query in queries)
+    others = (
+        f"These tools were still running and were stopped too: {', '.join(interrupted)}. Do not assume they "
+        "finished; check what they left behind and run them again if you need them. "
+        if interrupted
+        else ""
     )
     return (
-        "Your previous attempt stopped because a web search did not return. The query was "
-        f"{json.dumps(query[:300])}. {advice} Continue the same task from where you stopped, "
-        "without that search's result, and give the complete final answer. Say in it what you "
+        "Your previous attempt stopped because a web search did not return. Unfinished searches: "
+        f"{listed}. {advice} {others}Continue the same task from where you stopped, "
+        "without those results, and give the complete final answer. Say in it what you "
         "could not check because the search failed."
     )
 
@@ -69,7 +80,8 @@ class TurnOutcome(NamedTuple):
     kind: str  # "result", "stall", "exited", "timeout", "signin"
     detail: str
     result: dict[str, Any] | None
-    hung_search: str | None = None  # the query, when a web search caused the stall
+    hung_searches: tuple[str, ...] = ()  # every unfinished query, when a web search caused the stall
+    interrupted: tuple[str, ...] = ()  # the other tools stopped with it
 
 
 class ActiveTool(NamedTuple):
@@ -239,7 +251,10 @@ def _follow(
                 unread -= 1
             if hung and result is None and (lines.empty() or (unread or 0) <= 0):
                 detail = f"{WEB_SEARCH_TOOL} did not return within {int(search_stall_seconds)} s"
-                return TurnOutcome("stall", detail, None, hung_search=hung.query)
+                tools = active_tools.values()
+                searches = tuple(tool.query for tool in tools if tool.name == WEB_SEARCH_TOOL)
+                others = tuple(tool.name for tool in tools if tool.name != WEB_SEARCH_TOOL)
+                return TurnOutcome("stall", detail, None, searches, others)
             limit = tool_stall_seconds if active_tools else stall_seconds
             if now - last_event > limit:
                 detail = f"no agy progress for {int(limit)} s"
@@ -586,21 +601,21 @@ class JobRunner:
         container.rewrite_policy(self.dir, policy, self.job.get("isolation"))
 
     def _message_after_stall(self, outcome: TurnOutcome) -> str:
-        if outcome.hung_search is None:
+        if not outcome.hung_searches:
             return CONTINUE_AFTER_STALL
         # Capped, so a hang despite the refusal counts as an ordinary stall.
         self.search_stalls = min(self.search_stalls + 1, MAX_SEARCH_STALLS)
         web_stopped = self.search_stalls >= MAX_SEARCH_STALLS
         if web_stopped:
             self._stop_web_search()
-        return _continue_after_search_stall(outcome.hung_search, web_stopped)
+        return _continue_after_search_stall(list(outcome.hung_searches), sorted(set(outcome.interrupted)), web_stopped)
 
     def _may_resume(self, outcome: TurnOutcome, stalls: int, max_resumes: int) -> bool:
         """Whether to resume after a stall. Hung searches have their own allowance,
         so they do not use up the resumes kept for a stalled model."""
         if outcome.kind != "stall":
             return False
-        if outcome.hung_search is not None and self.search_stalls < MAX_SEARCH_STALLS:
+        if outcome.hung_searches and self.search_stalls < MAX_SEARCH_STALLS:
             return True
         return stalls - self.search_stalls < max_resumes
 
@@ -671,7 +686,7 @@ class JobRunner:
                     {"at": now_iso(), "model": model, "reason": outcome.detail, "resumed_on": model}
                 )
                 message = self._message_after_stall(outcome)
-                cause = "web search hung" if outcome.hung_search is not None else "stalled"
+                cause = "web search hung" if outcome.hung_searches else "stalled"
                 update = {
                     "status": "resuming",
                     "phase": f"{cause} on {model or 'agy default'}; resuming on the same model",
