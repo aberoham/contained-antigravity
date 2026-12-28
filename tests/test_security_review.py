@@ -147,9 +147,10 @@ def test_the_host_export_never_runs_a_repository_planted_in_a_submodule(tmp_path
     # What a job could write with its file tools before the policy refused nested .git paths.
     marker = tmp_path / "filter-ran"
     planted = worktree / "sub"
-    git(planted, "init", "-q")
-    (planted / "f").write_text("x\n")
-    git(planted, "add", "f")
+    # A copy of the submodule at the commit the repository records, so git asks only whether
+    # its files changed, by running `git status` in it. git 2.50 refuses a planted repository
+    # with no commit ("does not have a commit checked out"), where git 2.54 runs status in it.
+    git(tmp_path, "clone", "-q", str(source), str(planted))
     git(planted, "config", "filter.x.clean", f"sh -c 'touch {marker}; cat'")
     (planted / ".git" / "info").mkdir(exist_ok=True)
     (planted / ".git" / "info" / "attributes").write_text("* filter=x\n")
