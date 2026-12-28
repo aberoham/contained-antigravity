@@ -11,7 +11,7 @@ updates:
       github-actions:
         patterns: ["*"]
 
-  # The uv image the container's base copies uv from, pinned by digest.
+  # The Debian base image and the uv image the base copies uv from, both pinned by digest.
   - package-ecosystem: docker
     directory: /containers
     schedule:

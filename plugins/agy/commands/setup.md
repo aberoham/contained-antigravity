@@ -2,7 +2,7 @@
 # Adapted from openai/codex-plugin-cc (Apache-2.0) and modified for agy. See NOTICE.
 description: Check whether agy is installed, signed in and ready for the agy plugin
 disable-model-invocation: true
-allowed-tools: Bash(python3:*)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" *)
 ---
 
 !`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" setup`

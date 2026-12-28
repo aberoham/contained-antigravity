@@ -83,6 +83,30 @@ def state_root() -> Path:
     return (Path(tempfile.gettempdir()) / "agy-companion").resolve()
 
 
+class StateError(RuntimeError):
+    """The state directory cannot be trusted to hold a job."""
+
+
+def private_dir(path: Path) -> Path:
+    """Create path if needed and make sure it is this user's own directory, closed to everyone else.
+
+    Job state holds prompts, diffs, agy's replies, working copies and, for a
+    container job, a copy of the sign-in. The fallback state root is in the
+    system temporary directory, which on Linux is shared: another user could
+    create it first and read or replace what a job writes there. A directory
+    someone else owns is refused, and one that is open to others is closed.
+    """
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.stat()
+    if info.st_uid != os.getuid():
+        raise StateError(
+            f"the state directory {path} belongs to another user; set {STATE_DIR_ENV} to a directory of your own"
+        )
+    if info.st_mode & 0o077:
+        os.chmod(path, 0o700)
+    return path
+
+
 def state_dir(cwd: str | Path) -> Path:
     root = workspace_root(cwd)
     slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", root.name).strip("-") or "workspace"
@@ -157,6 +181,8 @@ class JobStore:
         return self.jobs / job_id
 
     def create(self, record: dict[str, Any]) -> Path:
+        private_dir(state_root())
+        private_dir(self.dir)
         directory = self.job_dir(record["id"])
         directory.mkdir(parents=True, exist_ok=False)
         record.setdefault("created_at", now_iso())

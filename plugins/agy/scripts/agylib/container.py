@@ -87,6 +87,14 @@ GIT_ENV = (
 )
 
 
+# For every job container. Jobs run as the host user, who holds no
+# capabilities, so dropping them all and refusing new privileges changes
+# nothing a build or test needs; it closes setuid programs and file
+# capabilities in the image. The process limit stops a fork bomb from taking
+# the Docker virtual machine down with it.
+HARDENING = ("--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=8192")
+
+
 def docker_bin() -> Path | None:
     found = shutil.which("docker")
     return Path(found) if found else None
@@ -346,6 +354,29 @@ def seed_home(job_dir: Path, hooks: bytes | None = None) -> Path:
     return job_home(job_dir)
 
 
+def remove_signin(job_dir: Path) -> None:
+    """Delete the sign-in copy from the job's home once a round has ended.
+
+    seed_home writes a fresh copy at the start of every round, so between
+    rounds the file would only be a plain-text credential left on disk. Best
+    effort: a home a round has rearranged is refused by the next seed_home.
+    """
+    try:
+        fd = os.open(str(job_dir), os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return
+    try:
+        for name in (JOB_MOUNT, "home", ".gemini", "antigravity-cli"):
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        os.unlink(TOKEN_FILE, dir_fd=fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def _descend(parent_fd: int, name: str) -> int:
     """Open (creating if needed) the directory `name` under parent_fd, refusing a link.
 
@@ -406,8 +437,9 @@ def remove_tree(path: Path) -> None:
         parent = os.path.dirname(target)
         for candidate in (target, parent):
             try:
-                os.chmod(candidate, 0o700)
-            except OSError:
+                # Never through a link: the tree is agy-written, and a link's target is not ours to change.
+                os.chmod(candidate, 0o700, follow_symlinks=False)
+            except (OSError, NotImplementedError):
                 pass
         func(target)
 
@@ -1020,6 +1052,7 @@ class Mounts:
             "run",
             "--rm",
             "--init",
+            *HARDENING,
             f"--name={name}",
             f"--user={os.getuid()}:{os.getgid()}",
             f"--env=HOME={self.home}",

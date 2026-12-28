@@ -620,6 +620,14 @@ class JobRunner:
         return stalls - self.search_stalls < max_resumes
 
     def run(self) -> dict[str, Any]:
+        try:
+            return self._run_round()
+        finally:
+            if self.job.get("isolation") == "container":
+                # The next round is seeded afresh, so the sign-in copy has no use once agy has stopped.
+                container.remove_signin(self.dir)
+
+    def _run_round(self) -> dict[str, Any]:
         message = (self.dir / "next-message.md").read_text(encoding="utf-8")
         model = self.job.get("model")
         conversation = self.job.get("conversation_id")
@@ -875,8 +883,7 @@ class JobRunner:
         if self.job.get("isolation") != "container":
             return gitctx.export_changes(worktree, self.job["baseline"])
         mount = container.job_mount(self.dir)
-        for stale in ("changes.patch", "changes.json"):
-            (mount / stale).unlink(missing_ok=True)
+        (mount / "changes.patch").unlink(missing_ok=True)
         # The export container is recorded on the job like the turn's, so a
         # cancel or a session end removes it too.
         name = f"{self._container_name()}-export"
@@ -909,11 +916,16 @@ class JobRunner:
                 self.leftover_container = name
                 why += f"\n\nAlso, {ContainerNotRemoved(name)}"
             raise RuntimeError(why)
-        summary = read_json(mount / "changes.json")
-        patch_file = mount / "changes.patch"
-        if not isinstance(summary, dict) or not patch_file.is_file():
+        # The export ran git under the copy's own configuration, which agy may
+        # have written, so only the patch is taken from it, as a plain file,
+        # and everything said about the patch is read from its bytes here.
+        fd = _open_regular(mount / "changes.patch")
+        if fd is None:
             raise RuntimeError("the export container wrote no result")
-        return {"patch": patch_file.read_bytes(), "name_status": summary["name_status"], "paths": summary["paths"]}
+        with os.fdopen(fd, "rb") as handle:
+            patch = handle.read()
+        paths = gitctx.patch_paths(self.job["repo_root"], patch)
+        return {"patch": patch, "name_status": gitctx.name_status(paths), "paths": paths}
 
 
 def _parse_review(result: dict[str, Any], schema: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:

@@ -169,7 +169,10 @@ def test_task_in_a_real_container_reaches_only_the_working_copy(image, scratch):
     assert "could not write stats.py: Read-only file system" in proc.stdout
     assert (worktree / "stats.py").read_text() == "fixed\n"
 
+    # The patch adds .gitattributes, which git reads by itself, so apply holds it back without the flag.
     proc = _companion(scratch, repo, "apply", job["id"])
+    assert proc.returncode == 2 and "- .gitattributes" in proc.stderr, proc.stdout + proc.stderr
+    proc = _companion(scratch, repo, "apply", job["id"], "--allow-control-files")
     assert "Applied" in proc.stdout, proc.stdout + proc.stderr
     assert (repo / "stats.py").read_text() == "fixed\n"
     assert (repo / "hook-marker").exists()

@@ -65,6 +65,11 @@ CONTAINER_BLOCKED_TOOLS = frozenset(
 CONTAINER_BLOCKED_WORDS = ("browser", "subagent")
 PATH_KEYS = ("Path", "TargetFile", "AbsolutePath", "FilePath", "File")
 READ_PATH_KEYS = ("Path", "AbsolutePath", "FilePath", "File", "DirectoryPath", "SearchDirectory", "SearchPath")
+ALL_PATH_KEYS = tuple(dict.fromkeys(PATH_KEYS + READ_PATH_KEYS))
+COMMAND_KEYS = ("CommandLine", "Cwd")
+# Every argument name the host policy bases a decision on.
+POLICY_KEYS = frozenset(ALL_PATH_KEYS + COMMAND_KEYS)
+_POLICY_KEYS_FOLDED = frozenset(key.casefold() for key in POLICY_KEYS)
 
 # A command is passed without Claude only when it has no shell syntax, names
 # its program without a path (so ./ls or /tmp/ls cannot pose as ls), and the
@@ -246,8 +251,18 @@ def _inside(path: str, root: str) -> bool:
     return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
 
 
+# Code points HFS+ ignores in a file name, so that ".g\u200cit" names .git there (git's own list).
+_IGNORABLE = dict.fromkeys(
+    [*range(0x200C, 0x2010), *range(0x202A, 0x202F), *range(0x206A, 0x2070), 0xFEFF],
+)
+
+
+def _names_git(name: str) -> bool:
+    return name.translate(_IGNORABLE).casefold() == ".git"
+
+
 def _controls_job(target: str, worktree: str) -> bool:
-    """True when target is, or lies under, the worktree's .git, .agents or .agent entry.
+    """True when target is, or lies under, the worktree's .git, .agents or .agent entry, or any nested .git.
 
     .agents holds the plugin's hook, and agy also loads customization manifests
     and hooks from workspace plugins under .agents or singular .agent. The names
@@ -255,9 +270,17 @@ def _controls_job(target: str, worktree: str) -> bool:
     filesystem (the macOS default) also maps .GIT, .Agents or a spelling with a
     look-alike Unicode letter to the same entry, and realpath does not restore
     the name on disk.
+
+    A .git entry below the top level would make its directory a repository of
+    the job's own design. Git runs `git status` inside a submodule's
+    directory during `git add` and `git status` in the worktree, and that
+    status obeys the nested repository's configuration (a clean filter, or
+    core.fsmonitor), on the host and outside any sandbox. So no component of
+    the path may name .git, as a directory or as a `gitdir:` file.
     """
-    relative = os.path.relpath(os.path.realpath(target), os.path.realpath(worktree))
-    head = relative.split(os.sep)[0]
+    base = os.path.realpath(worktree)
+    parts = os.path.relpath(os.path.realpath(target), base).split(os.sep)
+    head = parts[0]
     for protected in (".git", ".agents", ".agent"):
         if head.casefold() == protected:
             return True
@@ -266,14 +289,48 @@ def _controls_job(target: str, worktree: str) -> bool:
                 return True
         except OSError:
             continue
+    parent = base
+    for part in parts:
+        if _names_git(part):
+            return True
+        try:
+            if os.path.samefile(os.path.join(parent, part), os.path.join(parent, ".git")):
+                return True
+        except OSError:
+            pass
+        parent = os.path.join(parent, part)
     return False
 
 
-def _target_path(args: dict[str, Any]) -> str | None:
-    for key in PATH_KEYS:
-        value = args.get(key)
-        if isinstance(value, str) and value:
-            return value
+def _write_targets(args: dict[str, Any]) -> list[str]:
+    """Every path a write call names, under any key a tool uses for a path.
+
+    All of them are checked, so a call cannot show the policy one path under
+    one key and give the tool another under a second key.
+    """
+    return [value for key in ALL_PATH_KEYS if isinstance(value := args.get(key), str) and value]
+
+
+def _fold_key(key: str) -> str:
+    return key.casefold().replace("_", "").replace("-", "")
+
+
+def _ambiguous_key(args: dict[str, Any]) -> str | None:
+    """An argument name that could reach the tool as one of the names the policy reads, or None.
+
+    agy is a Go program, and Go's JSON decoder matches field names without
+    regard to case and ignores names it does not know. A call carrying both
+    `CommandLine` and `commandline` could therefore show the policy one
+    command and run the other. A name is refused when it is a second spelling
+    of another name in the call, or a spelling of a name the policy reads
+    (whatever its case, underscores or hyphens) that is not that exact name.
+    """
+    seen: set[str] = set()
+    for key in args:
+        folded = _fold_key(str(key))
+        if folded in seen or (folded in _POLICY_KEYS_FOLDED and key not in POLICY_KEYS):
+            return str(key)
+        seen.add(folded)
     return None
 
 
@@ -503,6 +560,19 @@ def _decide_in_container(name: str) -> Decision:
     return Decision("allow", "the container is the boundary for this tool")
 
 
+def _write_refusal(target: str, worktree: str, writable: bool, brain: Any) -> str | None:
+    """Why a write to target is refused, or None when it may go ahead."""
+    if isinstance(brain, str) and brain and _inside(target, brain):
+        return None  # agy's own artifact directory
+    if not writable:
+        return "This is a read-only agy job: do not change files. Put your answer in your reply."
+    if not worktree or not _inside(target, worktree):
+        return "Writes are allowed only inside the job's working copy."
+    if _controls_job(target, worktree):
+        return "That file controls the job and cannot be changed."
+    return None
+
+
 def _decide_on_host(name: str, args: dict[str, Any], payload: dict[str, Any], policy: dict[str, Any]) -> Decision:
     worktree = str(policy.get("worktree", ""))
     writable = policy.get("writable") is True
@@ -511,6 +581,14 @@ def _decide_on_host(name: str, args: dict[str, Any], payload: dict[str, Any], po
 
     if name in PATHLESS_TOOLS:
         return Decision("allow", "tool reads no files")
+
+    if name in PATH_READ_TOOLS or name in WRITE_TOOLS or name in COMMAND_TOOLS:
+        odd = _ambiguous_key(args)
+        if odd is not None:
+            return Decision("deny", f"{name}: the argument name {odd!r} is ambiguous. Use the tool's documented names.")
+        for key in POLICY_KEYS:
+            if args.get(key) is not None and not isinstance(args[key], str):
+                return Decision("deny", f"{name}: {key} must be a string")
 
     if name in PATH_READ_TOOLS:
         targets = [v for k in READ_PATH_KEYS if isinstance(v := args.get(k), str) and v]
@@ -525,21 +603,14 @@ def _decide_on_host(name: str, args: dict[str, Any], payload: dict[str, Any], po
         )
 
     if name in WRITE_TOOLS:
-        target = _target_path(args)
-        if target is None:
+        targets = _write_targets(args)
+        if not targets:
             return Decision("deny", f"{name}: no target path given")
-        if isinstance(brain, str) and brain and _inside(target, brain):
-            return Decision("allow", "agy's own artifact directory")
-        if not writable:
-            return Decision(
-                "deny",
-                "This is a read-only agy job: do not change files. Put your answer in your reply.",
-            )
-        if not worktree or not _inside(target, worktree):
-            return Decision("deny", "Writes are allowed only inside the job's working copy.")
-        if _controls_job(target, worktree):
-            return Decision("deny", "That file controls the job and cannot be changed.")
-        return Decision("allow", "write inside the job's working copy")
+        for target in targets:
+            refusal = _write_refusal(target, worktree, writable, brain)
+            if refusal:
+                return Decision("deny", refusal)
+        return Decision("allow", "write inside the job's working copy or agy's own artifact directory")
 
     if name in COMMAND_TOOLS:
         command = str(args.get("CommandLine", ""))

@@ -3,7 +3,7 @@
 description: Run an agy (Gemini 4) code review of local git changes, read-only
 argument-hint: '[--wait|--background] [--base <ref>] [--head <ref>] [--scope auto|working-tree|branch] [--isolation container|host] [--read-dir <directory>] [--web] [--model <level|family|family-level|model ID>] [--instructions-file <path>] [instructions ...]'
 disable-model-invocation: true
-allowed-tools: Read, Glob, Grep, Bash(python3:*), Bash(git:*), AskUserQuestion
+allowed-tools: Read, Glob, Grep, Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" *), Bash(git status --short *), Bash(git diff --shortstat *), Bash(git show *), AskUserQuestion
 ---
 
 Run an agy review through the agy companion.

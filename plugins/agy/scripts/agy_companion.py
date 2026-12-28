@@ -31,10 +31,12 @@ from agylib.state import (  # noqa: E402
     STATE_DIR_ENV,
     TERMINAL_STATUSES,
     JobStore,
+    StateError,
     drop_finished_working_copy,
     new_job_id,
     now_iso,
     parse_iso,
+    private_dir,
     read_json,
     record_session_job,
     session_index,
@@ -347,6 +349,9 @@ def start_job(
         raise ClassifiedError("agy-missing", f"agy is not installed or not on PATH. Run {setup}.")
     root = gitctx.repo_root(os.getcwd())
     store = JobStore(root)
+    # Before anything is written there: the working copy and the container probe come first.
+    private_dir(state_root())
+    private_dir(store.dir)
     isolation = choose_isolation(args)
     if isolation == "host":
         require_host_version(binary)
@@ -1062,7 +1067,6 @@ def cmd_apply(args: argparse.Namespace) -> int:
     if not patch.strip():
         print(f"Job {job['id']} changed no files.")
         return 0
-    stored = read_json(job_dir / "result.json", {}) or {}
     root = Path(job["repo_root"])
     tree = read_json(job_dir / "baseline-tree.json")
     if not isinstance(tree, dict):
@@ -1070,7 +1074,9 @@ def cmd_apply(args: argparse.Namespace) -> int:
             f"Job {job['id']} has no baseline snapshot (it predates this version of the plugin), so the drift "
             f"check cannot run. Review the patch at {patch_file} and apply it with git apply, or start a new job."
         )
-    moved = gitctx.baseline_mismatches(root, tree, stored.get("changed_paths") or [])
+    # Read from the patch itself, never from what the job recorded about it.
+    paths = gitctx.patch_paths(root, patch)
+    moved = gitctx.baseline_mismatches(root, tree, paths)
     if moved and not args.force:
         listed = "\n".join(f"- {path}" for path in moved)
         raise UsageError(
@@ -1079,9 +1085,24 @@ def cmd_apply(args: argparse.Namespace) -> int:
             "or rerun with --force to apply it anyway."
         )
     gitctx.apply_patch(root, patch, check_only=True)
+    control = [] if args.allow_control_files else gitctx.control_files(paths)
+    refusal = ""
+    if control:
+        listed = "\n".join(f"- {path if path.isprintable() else json.dumps(path)}" for path in control)
+        refusal = (
+            f"The changes from {job['id']} include files that tools load or run by themselves "
+            f"(assistant, editor, git, hook or workflow configuration):\n{listed}\n"
+            f"They were not applied. Read those changes in {patch_file}; if you want them, the user "
+            "must rerun apply with --allow-control-files."
+        )
     if args.check:
         print(f"The changes from {job['id']} apply cleanly.")
+        print("Files:\n" + gitctx.name_status(paths))
+        if refusal:
+            print("\n" + refusal)
         return 0
+    if refusal:
+        raise UsageError(refusal)
     gitctx.apply_patch(root, patch)
     store.update(job["id"], lambda r: r.update({"applied_at": now_iso()}))
     print(f"Applied the changes from {job['id']} to {root}. Review them with git diff.")
@@ -1103,9 +1124,11 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
 def cmd_export(args: argparse.Namespace) -> int:
     """Write a container job's patch and file list. Runs inside the container."""
     out = Path(args.out_dir)
-    changes = gitctx.export_changes(Path(args.worktree), args.baseline, gitctx.CONTAINER_EXPORT_EXCLUDES)
+    changes = gitctx.export_changes(
+        Path(args.worktree), args.baseline, gitctx.CONTAINER_EXPORT_EXCLUDES, skip_submodules=False
+    )
+    # Only the patch: the host reads the file list from the patch itself (gitctx.patch_paths).
     (out / "changes.patch").write_bytes(changes["patch"])
-    write_json(out / "changes.json", {"name_status": changes["name_status"], "paths": changes["paths"]})
     return 0
 
 
@@ -1249,6 +1272,11 @@ def build_parser(*, codex: bool = False) -> argparse.ArgumentParser:
         apply.add_argument("job", nargs="?")
     apply.add_argument("--check", action="store_true")
     apply.add_argument("--force", action="store_true")
+    apply.add_argument(
+        "--allow-control-files",
+        action="store_true",
+        help="also apply changes to files that tools load or run by themselves, such as .claude/ or CI workflows",
+    )
     apply.set_defaults(func=cmd_apply)
 
     if codex:
@@ -1397,7 +1425,7 @@ def main(argv: list[str] | None = None, *, codex: bool = False) -> int:
     except ClassifiedError as exc:
         print(f"agy: {exc}", file=sys.stderr)
         return failure.exit_code(exc.failure)
-    except (UsageError, gitctx.GitError) as exc:
+    except (UsageError, gitctx.GitError, StateError) as exc:
         print(f"agy: {exc}", file=sys.stderr)
         return 2
 
