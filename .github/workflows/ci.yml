@@ -33,7 +33,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ['3.9', '3.13']
-    runs-on: ${{ matrix.os }}
+    # The macOS cells run on the maintainer's own runner, an arm64 Mac that
+    # gives each job a clean virtual machine, when the repository variable
+    # MAC_RUNNER names it: GitHub's macOS runners often leave a job queued.
+    # Forks, bots and a run without the variable get GitHub's.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.actor == 'aberoham' && github.triggering_actor == 'aberoham' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'aberoham') && vars.MAC_RUNNER || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
