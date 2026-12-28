@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.9.0 (2026-12-28)
+
+### Security
+
+These come from a security review of the plugin.
+
+- **Host mode: a job can no longer plant a nested repository.** The tool policy protected only the top-level `.git`, so a writable task could write `sub/.git/config` (or a `sub/.git` file naming a directory elsewhere). In a repository with a submodule, git runs `git status` inside the submodule's directory during `git add` and `git status`, under that directory's own configuration: a clean filter there ran on the host, outside `sandbox-exec`, when the plugin exported the job's changes, and `core.fsmonitor` ran when anyone ran a plain git command in the working copy. The policy now refuses any path with a `.git` component at any depth, and the host export leaves submodule directories out.
+- **Slash commands pre-approve only the companion.** `review`, `adversarial-review`, `plan`, `result`, `apply`, `status`, `cancel` and `setup` listed `Bash(python3:*)`, and some `Bash(git:*)`, which let any `python3` or `git` command run without a permission prompt in a turn that shows agy's reply, including a queued `python3 -m pytest` over files agy edited. They now list the companion script alone and the exact git forms their own steps use. A test fails a broader rule.
+- **Host mode: one spelling per argument name.** agy is a Go program, and Go's JSON decoder matches names without regard to case. A tool call that carried a second spelling of a name the policy reads (`commandline` beside `CommandLine`, `target_file`) is refused, and a write that names paths under more than one key has every one of them checked. Not confirmed against a live agy; the policy no longer depends on how agy decodes its arguments.
+- **Container mode: the host reads the file list from the patch.** The export container runs git under configuration agy can write, so the summary it left beside the patch could describe a different patch. The host now takes only the patch, as a plain file and never through a link, and reads the changed files from its bytes with `git apply --numstat`. The export no longer writes `changes.json`.
+- **Breaking:** `/agy:apply` refuses a patch that touches files tools load or run by themselves (`.claude/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.envrc`, `.gitattributes`, `.vscode/`, CI workflows and similar) unless `--allow-control-files` is passed. `--check` and a job's result list the patch's files and name the ones held back. `--force` does not cover them.
+- A container job's copy of the sign-in is deleted when each round ends, where it used to stay until the job was cleaned up (up to seven idle days).
+- The state directory and each repository's directory in it are created `0700` and closed if they were open, and a state directory that belongs to another user is refused. The fallback location in the system temporary directory is shared on Linux.
+- Job containers run with `--cap-drop=ALL`, `--security-opt=no-new-privileges` and `--pids-limit=8192`.
+- Removing a job's files no longer changes the mode of a symlink's target, and a queued command that holds a line break is shown quoted on one line.
+- The container's Debian base image is pinned by digest; Dependabot proposes updates.
+
 ## 0.8.2 (2026-12-28)
 
 ### Fixed

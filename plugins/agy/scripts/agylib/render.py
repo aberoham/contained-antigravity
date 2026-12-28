@@ -8,7 +8,7 @@ import re
 from typing import Any
 from urllib.parse import unquote
 
-from . import citations, failure
+from . import citations, failure, gitctx
 from .state import now_iso, parse_iso
 
 WEB_OUTCOMES = ("ran", "failed", "unfinished")
@@ -149,7 +149,11 @@ def next_steps(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
         # command reports an empty patch itself, but not as an aside to an approval prompt.
         has_changes = status != "needs-approval"
     if status == "needs-approval":
-        commands = "\n".join(f"- `{c}`" for c in job.get("queued_commands") or [])
+        # A command agy chose is shown on one line, quoted if it holds a line break or
+        # control character, so it cannot pose as a line of this report.
+        commands = "\n".join(
+            f"- `{c}`" if str(c).isprintable() else f"- {json.dumps(str(c))}" for c in job.get("queued_commands") or []
+        )
         return (
             f"agy requested approval.\n{commands or 'agy recorded no commands.'}\n"
             f"Run approved commands in {job.get('worktree')}, save their output, "
@@ -262,6 +266,17 @@ def _web_lines(stored: dict[str, Any]) -> list[str]:
     return lines
 
 
+CONTROL_FILES_NOTE = (
+    "Among them are files that tools load or run by themselves (assistant, editor, git, hook or "
+    "workflow configuration). Read these changes before applying them; apply refuses them without "
+    "--allow-control-files:"
+)
+
+
+def _is_path_pair(value: Any) -> bool:
+    return isinstance(value, (list, tuple)) and len(value) == 2 and all(isinstance(item, str) for item in value)
+
+
 def _result_text(job: dict[str, Any], stored: dict[str, Any] | None) -> str:
     head = f"Job {job.get('id')} ({job.get('kind')}, {job.get('status')}, model {model_label(job.get('model'))})"
     if not stored:
@@ -291,7 +306,14 @@ def _result_text(job: dict[str, Any], stored: dict[str, Any] | None) -> str:
             parts += [f"Could not read a structured review: {stored['parse_error']}. Raw reply:", ""]
         parts.append(str(stored.get("response") or "(empty reply)").strip())
     if stored.get("changed_files"):
-        parts += ["", "Files changed in the job's working copy:", stored["changed_files"]]
+        parts += ["", "Files changed in the job's working copy:", str(stored["changed_files"])]
+        risky = gitctx.control_files([p for p in stored.get("changed_paths") or [] if _is_path_pair(p)])
+        if risky:
+            parts += [
+                "",
+                CONTROL_FILES_NOTE,
+                *[f"- {path if path.isprintable() else json.dumps(path)}" for path in risky],
+            ]
     elif job.get("writable") and not job.get("error"):
         parts += ["", "agy changed no files."]
     return "\n".join(parts)

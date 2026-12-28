@@ -75,7 +75,7 @@ explaining which commands to skip. Use the same full ID in a new thread.
 | `/agy:status [job]` | Lists jobs, or shows one job with a table of its rounds: duration, time waiting for Claude, tokens, stalls and queued commands. |
 | `/agy:result [job]` | Shows a finished job's output. |
 | `/agy:resume <job> [file]` | Sends the output of commands agy queued back to agy, and lets it continue. |
-| `/agy:apply [job]` | Applies a finished task's changes to your checkout. Use `--check` to test first. |
+| `/agy:apply [job]` | Applies a finished task's changes to your checkout. Use `--check` to test first and list the files. Changes to files that tools run by themselves need `--allow-control-files`. |
 | `/agy:cancel [job]` | Stops a running job. |
 | `/agy:setup` | Checks that agy is installed and signed in. |
 
@@ -414,7 +414,9 @@ drives `/agy:setup` and `/agy:review` through `claude --plugin-dir`.
   its result and patch stay, so `/agy:apply` still works but `/agy:resume`
   does not. The newest 50 finished jobs per repository are kept. To free the
   space at once, run `python3 scripts/agy_companion.py cleanup`. Job state lives under
-  `$CLAUDE_PLUGIN_DATA/state`, or the system temporary directory. The
+  `$CLAUDE_PLUGIN_DATA/state`, or the system temporary directory, in
+  directories only your user can open; a state directory that belongs to
+  another user is refused. The
   session-start hook exports that directory to the session as
   `AGY_COMPANION_STATE_DIR`, so commands and hooks share it.
 - **Claude Code filters jobs by session.** `/agy:status`,
@@ -436,6 +438,32 @@ drives `/agy:setup` and `/agy:review` through `claude --plugin-dir`.
 - **`/agy:apply` checks for drift.** It refuses when a file the task changed
   has changed in your checkout since the job started, in content or mode.
   `--force` skips that check; git still refuses a patch that does not apply.
+- **`/agy:apply` holds back files that tools run by themselves.** A patch
+  that touches an assistant's instructions, settings or hooks (`.claude/`,
+  `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `.agents/`, `.codex/`, `.cursor/`),
+  an editor's or direnv's start-up files (`.vscode/`, `.devcontainer/`,
+  `.envrc`), git's attribute and module files, a hook manager's files
+  (`.husky/`, `.pre-commit-config.yaml`), package-manager settings (`.npmrc`)
+  or a CI workflow is refused as a whole, because such a change takes effect
+  without anyone running the changed code on purpose. `--check` lists the
+  patch's files and names the ones held back. Read them in the patch, then
+  pass `--allow-control-files`. `--force` does not cover this. The list is in
+  `gitctx.py` (`CONTROL_DIRECTORIES`, `CONTROL_FILES`); ordinary source,
+  build and test files are not on it, so read a patch before you run its
+  code.
+- **What apply says about a patch comes from the patch.** The file list in a
+  result, in `--check` and in the drift check is read on the host from the
+  patch's own bytes with `git apply --numstat`, which changes nothing. A
+  container job's export runs under git configuration agy can write, so
+  nothing else the export says is used.
+- **Nested repositories.** A host job may not write any path with a `.git`
+  component, at any depth, and its export skips the directories of the
+  repository's submodules: git runs `git status` inside a submodule's
+  directory under whatever configuration it finds there.
+- **Argument names.** A host job's tool call is refused when an argument
+  name is a second spelling of a name the policy reads (`commandline` beside
+  `CommandLine`, `target_file`), or when a write names paths under two keys
+  and one is outside the working copy.
 
 ## Open questions
 

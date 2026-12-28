@@ -2,7 +2,7 @@
 description: Ask agy (Gemini 4) to write an implementation plan without changing anything
 argument-hint: '[--wait|--background] [--isolation container|host] [--read-dir <directory>] [--web] [--model <level|family|family-level|model ID>] [--request-file <path>] <what the plan is for>'
 disable-model-invocation: true
-allowed-tools: Read, Glob, Grep, Bash(python3:*), AskUserQuestion
+allowed-tools: Read, Glob, Grep, Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" *), AskUserQuestion
 ---
 
 Ask agy for an implementation plan. agy runs read-only on a separate copy of the repository and writes the plan as its own artifact.

@@ -3,7 +3,7 @@
 description: Show the stored output of a finished agy job
 argument-hint: '[job-id]'
 disable-model-invocation: true
-allowed-tools: Bash(python3:*), Bash(git:*), Read, Glob, Grep
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" *), Bash(git show *), Read, Glob, Grep
 ---
 
 !`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" result --raw "$ARGUMENTS"`

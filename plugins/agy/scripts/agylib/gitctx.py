@@ -477,13 +477,32 @@ def install_hooks(dest: Path, hook_command: str) -> None:
     path.write_text(json.dumps(hooks, indent=2) + "\n", encoding="utf-8")
 
 
-def export_changes(dest: Path, baseline: str, excludes: tuple[str, ...] = EXPORT_EXCLUDES) -> dict[str, Any]:
+def _submodule_excludes(dest: Path, baseline: str) -> list[str]:
+    """Pathspecs that keep git out of every submodule directory the baseline records.
+
+    For a submodule in the index, `git add` runs `git status` inside its
+    directory, and that status obeys whatever repository it finds there. A
+    linked worktree's submodule directories start empty, so anything in one
+    was written by the job; the path is left out of the add altogether.
+    """
+    out = git(dest, "ls-tree", "-r", "-z", baseline)
+    paths = [entry.split("\t", 1)[1] for entry in out.split("\0") if entry.startswith("160000 ")]
+    return [f":(exclude,literal){path}" for path in paths]
+
+
+def export_changes(
+    dest: Path, baseline: str, excludes: tuple[str, ...] = EXPORT_EXCLUDES, skip_submodules: bool = True
+) -> dict[str, Any]:
     """Return agy's changes in the working copy: a byte-exact patch, a file list, and the paths.
 
     This runs git in a copy agy has written to, so in container mode it runs
     inside the container (the companion's _export command), never on the host.
+    On the host, skip_submodules keeps git from entering a submodule directory
+    (see _submodule_excludes); the container export passes False.
     """
-    git(dest, "add", "-A")
+    if skip_submodules:
+        excludes = (*excludes, *_submodule_excludes(dest, baseline))
+    git(dest, "add", "-A", "--", ".", *excludes)
     try:
         files = git(dest, "diff", "--cached", "--name-status", baseline, "--", ".", *excludes)
         raw = git(dest, "diff", "--cached", "--name-status", "-z", "--no-renames", baseline, "--", ".", *excludes)
@@ -493,6 +512,7 @@ def export_changes(dest: Path, baseline: str, excludes: tuple[str, ...] = EXPORT
             "--cached",
             "--binary",
             "--full-index",
+            "--no-renames",  # each path is then added, deleted or modified, which patch_paths relies on
             *PATCH_FORMAT,
             baseline,
             "--",
@@ -504,6 +524,134 @@ def export_changes(dest: Path, baseline: str, excludes: tuple[str, ...] = EXPORT
     fields = [f for f in raw.split("\0") if f]
     paths = [[status, path] for status, path in zip(fields[0::2], fields[1::2])]
     return {"name_status": files.strip(), "patch": patch, "paths": paths}
+
+
+def patch_paths(cwd: str | Path, patch: bytes) -> list[list[str]]:
+    """[status, path] for every file a patch touches, read from the patch itself.
+
+    A container job's patch comes out of a container whose git configuration
+    agy controls, so anything else the export says about it (a file list, a
+    count) could describe a different patch. The paths here come from git's
+    own patch parser (`git apply --numstat`, which reads only standard input
+    and changes nothing), and what the user is shown, the drift check and the
+    control-file check all use them. A patch git reads differently from the
+    form export_changes writes is refused.
+    """
+    if not patch.strip():
+        return []
+    fields = git(cwd, "apply", "--numstat", "-z", input_bytes=patch).split("\0")
+    names = []
+    for field in fields:
+        if not field:
+            continue
+        parts = field.split("\t", 2)
+        if len(parts) != 3 or not parts[2]:
+            raise GitError("the job's patch could not be read")
+        names.append(parts[2])
+    blocks = _patch_blocks(patch)
+    if len(blocks) != len(names):
+        raise GitError("the job's patch is not in the form the export writes; review it by hand before applying it")
+    paths: list[list[str]] = []
+    for (status, renamed_from), name in zip(blocks, names):
+        if renamed_from is not None:
+            # Only a patch from before the export passed --no-renames has one.
+            paths += [["D", renamed_from], ["A", name]]
+        else:
+            paths.append([status, name])
+    return paths
+
+
+def _patch_blocks(patch: bytes) -> list[tuple[str, str | None]]:
+    """(A, D or M; the path a rename or copy came from, if any) for each `diff --git` block, in order."""
+    blocks: list[tuple[str, str | None]] = []
+    in_header = False
+    for line in patch.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            blocks.append(("M", None))
+            in_header = True
+        elif not in_header:
+            continue
+        elif line.startswith(b"new file mode "):
+            blocks[-1] = ("A", blocks[-1][1])
+        elif line.startswith(b"deleted file mode "):
+            blocks[-1] = ("D", blocks[-1][1])
+        elif line.startswith((b"rename from ", b"copy from ")):
+            source = line.split(b" from ", 1)[1].decode(errors="replace")
+            if source.startswith('"'):  # git quotes an unusual name; refuse rather than unquote it wrongly
+                raise GitError("the job's patch renames a file with an unusual name; review it by hand")
+            blocks[-1] = (blocks[-1][0], source)
+        elif line.startswith((b"@@", b"GIT binary patch", b"Binary files ")):
+            in_header = False
+    return blocks
+
+
+def name_status(paths: list[list[str]]) -> str:
+    """The paths as `git diff --name-status` prints them; an odd name is quoted so it stays on its line."""
+    return "\n".join(f"{status}\t{path if path.isprintable() else json.dumps(path)}" for status, path in paths)
+
+
+# Files that a tool loads or runs by itself once they are in a checkout: an
+# assistant's instructions, settings and hooks, an editor's or direnv's
+# start-up files, git's own attribute and module files, hook managers,
+# package-manager settings and continuous-integration workflows. A change to
+# one takes effect without anyone running the changed code on purpose, so
+# apply refuses a patch that touches one unless --allow-control-files is
+# passed. Ordinary source, build and test files are not listed: they run only
+# when someone runs them. Names are compared case-insensitively.
+CONTROL_DIRECTORIES = frozenset(
+    {
+        ".claude",
+        ".agents",
+        ".agent",
+        ".codex",
+        ".gemini",
+        ".cursor",
+        ".vscode",
+        ".idea",
+        ".devcontainer",
+        ".husky",
+        ".githooks",
+        ".circleci",
+    }
+)
+CONTROL_PATH_PREFIXES = (".github/workflows/", ".github/actions/")
+CONTROL_FILES = frozenset(
+    {
+        "claude.md",
+        "claude.local.md",
+        "agents.md",
+        "gemini.md",
+        ".mcp.json",
+        ".cursorrules",
+        ".envrc",
+        ".gitattributes",
+        ".gitmodules",
+        ".pre-commit-config.yaml",
+        ".pre-commit-hooks.yaml",
+        ".gitlab-ci.yml",
+        ".npmrc",
+        ".yarnrc",
+        ".yarnrc.yml",
+        ".pnpmfile.cjs",
+        "sitecustomize.py",
+        "usercustomize.py",
+    }
+)
+
+
+def control_files(paths: list[list[str]]) -> list[str]:
+    """The paths of a patch that a tool would load or run by itself (see CONTROL_DIRECTORIES)."""
+    found = []
+    for _status, path in paths:
+        folded = path.casefold()
+        parts = folded.split("/")
+        if (
+            parts[-1] in CONTROL_FILES
+            or any(part in CONTROL_DIRECTORIES for part in parts[:-1])
+            or any(folded.startswith(prefix) or f"/{prefix}" in folded for prefix in CONTROL_PATH_PREFIXES)
+        ):
+            found.append(path)
+    return list(dict.fromkeys(found))
 
 
 def _user_entry(root: Path, rel: str) -> tuple[str, str] | None:
@@ -522,6 +670,9 @@ def baseline_mismatches(root: Path, tree: dict[str, list[str]], paths: list[list
     """Paths whose content, type or mode in the user's tree no longer matches the job's baseline snapshot."""
     mismatched = []
     for status, rel in paths:
+        if os.path.isabs(rel) or ".." in rel.split("/"):
+            mismatched.append(rel)  # git apply refuses such a path; never look outside the checkout for it
+            continue
         actual = _user_entry(root, rel)
         if status == "A":
             if actual is not None or (root / rel).exists():

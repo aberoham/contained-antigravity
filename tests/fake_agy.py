@@ -173,7 +173,13 @@ def main() -> int:
     stdin = sys.stdin.read()
     if calls:
         with open(calls, "a") as handle:
-            handle.write(json.dumps({"argv": argv, "stdin": stdin}) + "\n")
+            call = {"argv": argv, "stdin": stdin}
+            if os.environ.get("FAKE_AGY_IN_CONTAINER"):
+                # The sign-in this run was given; the plugin deletes the copy when the round ends.
+                token = Path.home() / ".gemini" / "antigravity-cli" / "antigravity-oauth-token"
+                call["token"] = token.read_text() if token.is_file() else None
+                call["token_mode"] = oct(token.stat().st_mode)[-3:] if token.is_file() else None
+            handle.write(json.dumps(call) + "\n")
     if "--dangerously-skip-permissions" in argv and not os.environ.get("FAKE_AGY_IN_CONTAINER"):
         sys.stderr.write("fake agy: the plugin must never pass --dangerously-skip-permissions outside a container\n")
         return 3

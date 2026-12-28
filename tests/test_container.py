@@ -268,9 +268,12 @@ def test_review_runs_in_a_container_with_only_the_job_paths_mounted(contained, r
     assert log_file.parent == job_mount and log_file.name.startswith("agy-1-")
     assert "--init" in options and f"--env=HOME={job_mount / 'home'}" in options
     seeded = job_mount / "home" / ".gemini" / "antigravity-cli"
-    assert (seeded / "antigravity-oauth-token").read_text() == '{"token": "fake"}'
+    (seen,) = contained.agy_calls()
+    assert seen["token"] == '{"token": "fake"}' and seen["token_mode"] == "600"
+    assert not (seeded / "antigravity-oauth-token").exists()  # deleted when the round ended
     assert (seeded / "settings.json").read_text() == '{"enableTerminalSandbox": false}\n'
-    assert all(oct((seeded / n).stat().st_mode)[-3:] == "600" for n in ("antigravity-oauth-token", "settings.json"))
+    assert oct((seeded / "settings.json").stat().st_mode)[-3:] == "600"
+    assert {"--cap-drop=ALL", "--security-opt=no-new-privileges"} <= set(options)
     env = dict(o[len("--env=") :].split("=", 1) for o in options if o.startswith("--env="))
     keys = {env[f"GIT_CONFIG_KEY_{i}"]: env[f"GIT_CONFIG_VALUE_{i}"] for i in range(int(env["GIT_CONFIG_COUNT"]))}
     assert keys == {
@@ -373,7 +376,8 @@ def test_a_resumed_round_keeps_the_conversation_and_refreshes_the_sign_in(contai
     assert job["status"] == "completed", proc.stdout
     assert "Continued" in proc.stdout  # the fake refuses to resume without its conversation file
     assert (cli / "settings.json").read_text() == '{"enableTerminalSandbox": false, "gcp": {"project": "p"}}\n'
-    assert (cli / "antigravity-oauth-token").read_text() == '{"token": "fresh"}'
+    assert contained.agy_calls()[-1]["token"] == '{"token": "fresh"}'
+    assert not (cli / "antigravity-oauth-token").exists()
 
 
 def test_seeding_never_writes_through_a_link_a_round_planted(contained, repo, tmp_path):

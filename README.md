@@ -88,7 +88,7 @@ explaining which commands to skip. Use the same full ID in a new thread.
 | `/agy:agy-writing <request>` | Drafts or rewrites prose such as pull request descriptions, comments and release notes. |
 | `/agy:status [job]` | Lists jobs, or shows one job's rounds, stalls and token use. |
 | `/agy:result [job]` | Shows a finished job's output. |
-| `/agy:apply [job]` | Applies a finished task's changes to your checkout. `--check` tests first. |
+| `/agy:apply [job]` | Applies a finished task's changes to your checkout. `--check` tests first and lists the files. Changes to files that tools run by themselves, such as `.claude/` or CI workflows, need `--allow-control-files`. |
 | `/agy:resume <job>` | Sends the output of commands agy queued back to agy (host mode). |
 | `/agy:cancel [job]` | Stops a running job. |
 | `/agy:setup` | Checks that agy is installed and signed in, and which isolation jobs will use. |
@@ -129,7 +129,8 @@ your request:
 
 Reviews and plans are read-only. A task's changes stay in the job's copy
 until you run `/agy:apply`, which refuses if the same files changed in your
-checkout meanwhile.
+checkout meanwhile, or if the changes touch files that tools load or run by
+themselves (pass `--allow-control-files` once you have read them).
 
 ### Which Gemini model to pick
 
@@ -202,7 +203,7 @@ Sources:
 
 ## How agy is contained
 
-- **Container mode** (Docker or Colima): `agy` runs inside a Linux container with access only to the job's repository copy, mounted job data, plugin files, and `--read-dir` paths. The host home and Keychain stay unmounted. Each job gets a `0600` token copy and project settings in its private `HOME` until cleanup.
+- **Container mode** (Docker or Colima): `agy` runs inside a Linux container with access only to the job's repository copy, mounted job data, plugin files, and `--read-dir` paths. The host home and Keychain stay unmounted. Each job gets a `0600` token copy and project settings in its private `HOME`; the token copy is deleted when each round ends.
 - **Host mode** (no container): agy runs in a git worktree under a tool
   policy hook and, on macOS, a `sandbox-exec` write sandbox. Shell commands
   outside a short read-only allow-list are queued. Claude Code or Codex can run

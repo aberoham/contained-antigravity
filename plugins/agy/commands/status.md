@@ -3,7 +3,7 @@
 description: Show active and recent agy jobs for this repository
 argument-hint: '[job-id] [--all]'
 disable-model-invocation: true
-allowed-tools: Bash(python3:*)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" *)
 ---
 
 !`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" status --raw "$ARGUMENTS"`

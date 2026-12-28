@@ -2,7 +2,7 @@
 # Adapted from openai/codex-plugin-cc (Apache-2.0) and modified for agy. See NOTICE.
 description: Hand a debugging, implementation or second-opinion task to agy (Gemini 4) through the agy-rescue subagent
 argument-hint: "[--background|--wait] [--resume|--fresh] [--read-only] [--read-dir <directory>] [--web] [--isolation container|host] [--model <level|family|family-level|model ID>] [--request-file <path>] [what agy should investigate, do or review]"
-allowed-tools: Read, Glob, Grep, Write, Bash(git show:*), AskUserQuestion, Agent
+allowed-tools: Read, Glob, Grep, Write, Bash(git show *), AskUserQuestion, Agent
 ---
 
 Invoke the `agy:agy-rescue` subagent with the `Agent` tool (`subagent_type: "agy:agy-rescue"`), forwarding the raw user request as the prompt. It is a subagent, not a skill: do not call `Skill(agy:agy-rescue)` or `Skill(agy:rescue)`.

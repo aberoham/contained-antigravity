@@ -3,7 +3,7 @@
 description: Run an agy (Gemini 4) review that challenges the design and assumptions of local git changes
 argument-hint: '[--wait|--background] [--base <ref>] [--head <ref>] [--scope auto|working-tree|branch] [--isolation container|host] [--read-dir <directory>] [--web] [--model <level|family|family-level|model ID>] [--instructions-file <path>] [focus ...]'
 disable-model-invocation: true
-allowed-tools: Read, Glob, Grep, Bash(python3:*), Bash(git:*), AskUserQuestion
+allowed-tools: Read, Glob, Grep, Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/agy_companion.py" *), Bash(git status --short *), Bash(git diff --shortstat *), Bash(git show *), AskUserQuestion
 ---
 
 Run an agy adversarial review through the agy companion.
