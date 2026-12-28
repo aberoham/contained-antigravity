@@ -479,6 +479,10 @@ WEB_OFF_REASON = (
     "Web search is off for this job. Say in your reply which facts you could not check; "
     "the caller can pass --web to allow it."
 )
+WEB_STOPPED_REASON = (
+    "Web search is off for the rest of this round because searches stopped returning. "
+    "Do not try again. Say in your reply which facts you could not check."
+)
 
 
 def decide(payload: dict[str, Any], policy: dict[str, Any]) -> Decision:
@@ -487,7 +491,7 @@ def decide(payload: dict[str, Any], policy: dict[str, Any]) -> Decision:
     if name == WEB_SEARCH_TOOL:
         if policy.get("web") is True:
             return Decision("allow", "web search is on for this job")
-        return Decision("deny", WEB_OFF_REASON)
+        return Decision("deny", WEB_STOPPED_REASON if policy.get("web_stopped") else WEB_OFF_REASON)
     if policy.get("isolation") == "container":
         return _decide_in_container(name)
     return _decide_on_host(name, call.get("args") or {}, payload, policy)

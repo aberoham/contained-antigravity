@@ -45,6 +45,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from . import agybin
 from .state import (
@@ -964,6 +965,22 @@ def unavailable_reason(status: dict[str, object] | None = None) -> str | None:
             f"sign-in), or run containers/signin.sh for a container-only sign-in in {signin_home()}"
         )
     return None
+
+
+def rewrite_policy(job_dir: Path, policy: dict[str, Any], isolation: str | None) -> None:
+    """Change the policy of a job that has already run, while agy is stopped.
+
+    A container job's file is rewritten in place: a container started within
+    a second of a replacement can find no file at the mount (seen under Colima
+    on 23 December 2026), and the hook would then refuse every tool. A host
+    job's file is replaced, because agy can write to the job directory there
+    and a write in place would follow a link it left.
+    """
+    path = job_dir / POLICY_FILE
+    if isolation == "container":
+        path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
+    else:
+        write_json(path, policy)
 
 
 def container_name(job_id: str, generation: int) -> str:

@@ -128,6 +128,32 @@ def result(conversation: str, response: str, status: str = "SUCCESS", **extra) -
     )
 
 
+def search_hang(conversation: str, cwd: Path, brain: Path, message: str, always: bool) -> None:
+    """Start a search that never returns while another tool keeps reporting.
+
+    A run resumed after a hung search finishes without one, unless always is
+    set; then it searches again, and finishes once the hook refuses.
+    """
+    resumed = message.startswith("Your previous attempt stopped because a web search did not return")
+    if resumed and not always:
+        result(conversation, "Finished without the search.")
+        return
+    params = {"query": "resumed query" if resumed else "first query"}
+    decision = run_hook(cwd, conversation, brain, "search_web", params)
+    if decision.get("decision") == "deny":
+        tool_step(conversation, 1, "search_web", params, decision)
+        result(conversation, f"search_web: {decision.get('reason')}")
+        return
+    step = {"conversation_id": conversation, "step_index": 1, "state": "ACTIVE", "step_type": "tool"}
+    info = {"name": "search_web", "parameters": params}
+    emit({"event": "step_update", "step_update": dict(step, tool_name="search_web", tool_info=info)})
+    index = 2
+    while True:
+        tool_step(conversation, index, "read_file", {"Path": str(cwd / "stats.py")}, {"decision": "allow"})
+        index += 1
+        time.sleep(0.5)
+
+
 def main() -> int:
     argv = sys.argv[1:]
     calls = os.environ.get("FAKE_AGY_CALLS")
@@ -450,6 +476,12 @@ def main() -> int:
         # request so a test can see what the container can reach. Like agy,
         # it keeps the conversation under $HOME and cannot resume without it.
         conversations = Path.home() / ".gemini" / "antigravity-cli" / "conversations"
+        search_marker = conversations / f"{conversation}.search-hang"
+        if "probe-search-hang" in message.split() or search_marker.is_file():
+            conversations.mkdir(parents=True, exist_ok=True)
+            search_marker.write_text("")  # a resumed run's message does not carry the probe word
+            search_hang(conversation, cwd, brain, message, always=True)
+            return 0
         log_stall = conversations / f"{conversation}.log-stall"
         if "probe-log-stall" in message.split() or log_stall.is_file():
             # Every run of this conversation stalls and says so only in its
@@ -511,6 +543,10 @@ def main() -> int:
             tool_step(conversation, index, name, params, decision)
             replies.append(f"{name}: {decision.get('decision', 'allow')}")
         result(conversation, "; ".join(replies))
+        return 0
+
+    if scenario == "search-hang":
+        search_hang(conversation, cwd, brain, message, always=bool(os.environ.get("FAKE_AGY_STALL_RESUMES")))
         return 0
 
     if scenario == "permission-denied":

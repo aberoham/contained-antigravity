@@ -299,11 +299,18 @@ own: 5 minutes again since agy 1.5.26 (raised to 10 minutes in 1.5.10, then
 restored for 6-minute corporate proxies). The job runner treats
 that log line, or about five and a half minutes without a stream event, as a
 stall. While a tool step is running, the stream is silent until
-the tool finishes, so the runner then waits up to 30 minutes. On a stall it
+the tool finishes, so the runner then waits up to 30 minutes. A web search
+gets 3 minutes from its own start, because agy puts no time limit on one and it
+can hang (the longest successful search in 712 jobs took 106 seconds). On a stall it
 stops agy and everything agy started, and resumes the same conversation on
 the same model, up to two times. It never moves a job to a lower model: a stall
 is a fault in Google's service, and finishing on a weaker model returned weaker
-work. `/agy:status` shows each stall.
+work. `/agy:status <job>` shows each stall, and the tool agy is running now with its age.
+
+After a hung search the runner names the unfinished queries to agy, and any
+other tools it stopped with them, and tells it to go on without those results. After a second one it turns web search off for the rest of
+the round and the result says so; the job's next round has it on again. Hung
+searches do not count towards the two resumes for other stalls.
 
 An expired sign-in is not a stall. When the workforce pool's session ends,
 agy logs `"invalid_grant" "Refresh token has expired"` and retries without
@@ -328,7 +335,7 @@ yuting0624/antigravity-for-claude-code.
 | 13   | `agy-missing` | Host agy is missing or its version could not be confirmed as supported |
 | 14   | `model`       | agy did not recognise the model                           |
 | 15   | `licence`     | Google reclaimed the Gemini Enterprise seat               |
-| 16   | `stall`       | Still stalled after two resumes on the same model         |
+| 16   | `stall`       | Still stalled after the allowed resumes on the same model |
 | 17   | `container`   | Docker is not running, the image is missing or incompatible, or Docker did not remove a job's container |
 
 The class comes from agy's stderr, agy's own log and its error text, never
