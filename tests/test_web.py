@@ -236,6 +236,44 @@ def test_hook_timeout_error_is_not_swallowed_by_policy_oserror_handlers(tmp_path
     assert "hook exceeded" in decision["reason"]
 
 
+def test_hook_append_line_serializes_large_concurrent_writes(tmp_path):
+    """Parallel PreToolUse hook processes writing > 4 KiB records do not interleave NDJSON lines."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    job_dir = tmp_path / "job"
+    worktree = tmp_path / "wt"
+    job_dir.mkdir()
+    worktree.mkdir()
+    (job_dir / "policy.json").write_text(json.dumps({"isolation": "host", "worktree": str(worktree), "writable": True}))
+
+    # 16 parallel hook calls match agy 1.6.2's parallel tool limit; each command exceeds POSIX PIPE_BUF (4 KiB).
+    workers = 16
+    commands = [f"pytest -k worker-{i}-" + ("x" * 16384) for i in range(workers)]
+    payloads = [json.dumps(call("run_command", CommandLine=cmd)) for cmd in commands]
+
+    def run_hook(payload: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(HOOK), str(job_dir)],
+            input=payload,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(run_hook, payloads))
+
+    for proc in results:
+        assert proc.returncode == 0, proc.stderr
+        assert json.loads(proc.stdout)["decision"] == "deny"
+
+    queued = [json.loads(line) for line in (job_dir / "queued.ndjson").read_text(encoding="utf-8").splitlines()]
+    hook_log = [json.loads(line) for line in (job_dir / "hook.ndjson").read_text(encoding="utf-8").splitlines()]
+    assert len(queued) == workers
+    assert len(hook_log) == workers
+    assert {entry["command"] for entry in queued} == set(commands)
+
+
 def test_a_host_review_without_web_refuses_searches_and_says_so(companion):
     proc = companion.run("review", NO_SANDBOX, scenario="web")
     job = companion.job()

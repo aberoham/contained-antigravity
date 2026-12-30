@@ -22,6 +22,7 @@ handles launch errors and pre-main crashes.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import signal
 import sys
@@ -32,8 +33,15 @@ HOOK_TIMEOUT_SECONDS = 20  # shorter than agy's 30 s hook timeout so a stall sti
 
 
 def append_line(path: Path, record: dict) -> None:
+    """Append one JSON record under an exclusive file lock so parallel tool calls cannot interleave."""
+    line = json.dumps(record) + "\n"
     with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record) + "\n")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.write(line)
+            handle.flush()
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 class _HookTimeoutError(Exception):

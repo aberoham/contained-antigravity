@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.9.1 (2026-12-29)
+
+### Fixed
+
+- Disabled agy's own auto-update check inside job containers (`AGY_CLI_DISABLE_AUTO_UPDATE=true`). Container jobs already refresh the image's agy layer from the host, and `/opt/agy/bin/agy` inside the container is owned by root.
+- Locked appends to `hook.ndjson` and `queued.ndjson` in `agy_hook.py` with `fcntl.flock` so parallel `PreToolUse` hook processes (up to 16 per turn from agy 1.6.2) cannot interleave large JSON lines.
+
 ## 0.9.0 (2026-12-28)
 
 ### Security
