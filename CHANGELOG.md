@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pul
 ### Fixed
 
 - Disabled agy's own auto-update check inside job containers (`AGY_CLI_DISABLE_AUTO_UPDATE=true`). Container jobs already refresh the image's agy layer from the host, and `/opt/agy/bin/agy` inside the container is owned by root.
-- Locked appends to `hook.ndjson` and `queued.ndjson` in `agy_hook.py` with `fcntl.flock` so parallel `PreToolUse` hook processes (up to 16 per turn from agy 1.6.2) cannot interleave large JSON lines.
+- Locked appends to `hook.ndjson` and `queued.ndjson` in `agy_hook.py` with `fcntl.flock` so parallel `PreToolUse` hook processes (up to 16 per turn from agy 1.6.2) cannot interleave writes.
 
 ## 0.9.0 (2026-12-28)
 

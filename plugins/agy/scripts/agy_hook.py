@@ -35,13 +35,11 @@ HOOK_TIMEOUT_SECONDS = 20  # shorter than agy's 30 s hook timeout so a stall sti
 def append_line(path: Path, record: dict) -> None:
     """Append one JSON record under an exclusive file lock so parallel tool calls cannot interleave."""
     line = json.dumps(record) + "\n"
+    # Keep the lock until the descriptor closes so any flush during close() still runs under it.
     with open(path, "a", encoding="utf-8") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            handle.write(line)
-            handle.flush()
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.write(line)
+        handle.flush()
 
 
 class _HookTimeoutError(Exception):

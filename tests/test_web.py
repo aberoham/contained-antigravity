@@ -237,7 +237,7 @@ def test_hook_timeout_error_is_not_swallowed_by_policy_oserror_handlers(tmp_path
 
 
 def test_hook_append_line_serializes_large_concurrent_writes(tmp_path):
-    """Parallel PreToolUse hook processes writing > 4 KiB records do not interleave NDJSON lines."""
+    """Parallel PreToolUse hook processes writing large records do not interleave NDJSON lines."""
     from concurrent.futures import ThreadPoolExecutor
 
     job_dir = tmp_path / "job"
@@ -246,7 +246,7 @@ def test_hook_append_line_serializes_large_concurrent_writes(tmp_path):
     worktree.mkdir()
     (job_dir / "policy.json").write_text(json.dumps({"isolation": "host", "worktree": str(worktree), "writable": True}))
 
-    # 16 parallel hook calls match agy 1.6.2's parallel tool limit; each command exceeds POSIX PIPE_BUF (4 KiB).
+    # 16 parallel hook calls match agy 1.6.2's parallel tool limit; 16 KiB commands exceed default 8 KiB stdio buffers.
     workers = 16
     commands = [f"pytest -k worker-{i}-" + ("x" * 16384) for i in range(workers)]
     payloads = [json.dumps(call("run_command", CommandLine=cmd)) for cmd in commands]
@@ -272,6 +272,96 @@ def test_hook_append_line_serializes_large_concurrent_writes(tmp_path):
     assert len(queued) == workers
     assert len(hook_log) == workers
     assert {entry["command"] for entry in queued} == set(commands)
+
+
+def test_hook_append_line_waits_for_exclusive_lock(tmp_path):
+    """agy_hook.py blocks on an active flock on hook.ndjson and writes only after release."""
+    import fcntl
+    import time
+
+    job_dir = tmp_path / "job"
+    worktree = tmp_path / "wt"
+    job_dir.mkdir()
+    worktree.mkdir()
+    (job_dir / "policy.json").write_text(json.dumps({"isolation": "host", "worktree": str(worktree), "writable": True}))
+    hook_log = job_dir / "hook.ndjson"
+    hook_log.touch()
+
+    with open(hook_log, "a", encoding="utf-8") as holder:
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+        proc = subprocess.Popen(
+            [sys.executable, "-I", "-B", str(HOOK), str(job_dir)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert proc.stdin is not None
+            proc.stdin.write(json.dumps(call("run_command", CommandLine="pytest -q")))
+            proc.stdin.close()
+            # Give the hook process time to reach flock() and verify it stays blocked while held.
+            time.sleep(0.3)
+            assert proc.poll() is None
+            assert hook_log.read_text(encoding="utf-8") == ""
+        finally:
+            fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+
+    try:
+        proc.wait(timeout=30)
+        assert proc.stdout is not None and proc.stderr is not None
+        stdout, stderr = proc.stdout.read(), proc.stderr.read()
+        assert proc.returncode == 0, stderr
+        assert json.loads(stdout)["decision"] == "deny"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    logged = [json.loads(line) for line in hook_log.read_text(encoding="utf-8").splitlines()]
+    assert len(logged) == 1 and logged[0]["tool"] == "run_command"
+
+
+def test_hook_append_line_holds_lock_until_close_after_flush_error(tmp_path, monkeypatch):
+    """If flush() raises, close() still runs while the exclusive flock is held."""
+    import builtins
+    import fcntl
+
+    import agy_hook
+
+    log_path = tmp_path / "hook.ndjson"
+    lock_held_at_close: list[bool] = []
+    real_open = builtins.open
+
+    class FailingFlushHandle:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            with real_open(log_path, "a", encoding="utf-8") as probe:
+                try:
+                    fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    lock_held_at_close.append(False)
+                    fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+                except BlockingIOError:
+                    lock_held_at_close.append(True)
+            return self._inner.__exit__(exc_type, exc, tb)
+
+        def fileno(self):
+            return self._inner.fileno()
+
+        def write(self, data: str):
+            return self._inner.write(data)
+
+        def flush(self):
+            raise RuntimeError("injected flush failure")
+
+    monkeypatch.setattr(agy_hook, "open", lambda *a, **kw: FailingFlushHandle(real_open(*a, **kw)), raising=False)
+    with pytest.raises(RuntimeError, match="injected flush failure"):
+        agy_hook.append_line(log_path, {"tool": "run_command"})
+    assert lock_held_at_close == [True]
 
 
 def test_a_host_review_without_web_refuses_searches_and_says_so(companion):
