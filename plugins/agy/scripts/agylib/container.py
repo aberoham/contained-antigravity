@@ -1057,6 +1057,8 @@ class Mounts:
             f"--user={os.getuid()}:{os.getgid()}",
             f"--env=HOME={self.home}",
             "--env=PYTHONDONTWRITEBYTECODE=1",
+            # The plugin updates agy in the image through refresh_image(); /opt/agy/bin/agy is root-owned.
+            "--env=AGY_CLI_DISABLE_AUTO_UPDATE=true",
             *GIT_ENV,
             f"--volume={self.worktree}:{self.worktree}" + ("" if self.writable else ":ro"),
             f"--volume={self.job_mount}:{self.job_mount}",

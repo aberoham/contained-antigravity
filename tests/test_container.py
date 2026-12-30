@@ -523,6 +523,7 @@ def test_wrap_puts_every_mount_at_its_host_path(tmp_path, monkeypatch):
     assert not any(o == f"--volume={tmp_path / 'job'}:{tmp_path / 'job'}" for o in command)
     assert not any(str(tmp_path / "container-home") in o for o in command)
     assert f"--env=HOME={tmp_path / 'job' / 'container' / 'home'}" in command
+    assert "--env=AGY_CLI_DISABLE_AUTO_UPDATE=true" in command
     assert command[-4:] == ["--model", "x", "--print=", "--dangerously-skip-permissions"]
     assert "agy" not in command[command.index(container.DEFAULT_IMAGE) + 1 :]
 
