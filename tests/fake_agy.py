@@ -170,6 +170,14 @@ def main() -> int:
             print("gemini-4-argon-high\tGemini 4 Argon (High)\ngemini-4-argon-low\tGemini 4 Argon (Low)")
         return 0
     check_print_flag(argv)
+    silent_starts = os.environ.get("FAKE_AGY_SILENT_STARTS")
+    if silent_starts:
+        # agy starts and never says anything, for the first N runs.
+        counter = Path(silent_starts)
+        left = int(counter.read_text())
+        if left:
+            counter.write_text(str(left - 1))
+            time.sleep(3600)
     stdin = sys.stdin.read()
     if calls:
         with open(calls, "a") as handle:

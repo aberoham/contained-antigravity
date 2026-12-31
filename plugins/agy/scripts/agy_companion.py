@@ -767,6 +767,7 @@ def continue_job(
                 "next_round_kind": round_kind,
                 "error": None,
                 "failure": None,
+                "fault": None,
                 "queued_commands": [],
                 "read_dirs": merged_dirs,
                 "pending_approval_wait_s": round(time.time() - finished.timestamp(), 1) if finished else None,
@@ -820,6 +821,7 @@ def continue_job(
                         "phase": "failed",
                         "error": error,
                         "failure": failure.classify("exited", error),
+                        "fault": failure.fault(failure.classify("exited", error)),
                     }
                 ),
             )
@@ -901,6 +903,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
                         "phase": "failed",
                         "error": error,
                         "failure": failure.classify("exited", error),
+                        "fault": failure.fault(failure.classify("exited", error)),
                         "pid": None,
                         "completed_at": now_iso(),
                     }

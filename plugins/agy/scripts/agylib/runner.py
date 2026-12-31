@@ -18,6 +18,7 @@ import secrets
 import signal
 import stat
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -28,6 +29,13 @@ from .policy import WEB_SEARCH_TOOL, WRITE_TOOLS
 from .state import JobStore, now_iso, read_json, write_json
 
 DEFAULT_STALL_SECONDS = 330  # agy's own idle timeout returned to 5 minutes in 1.5.26
+# agy sends its init event within a few seconds, before it contacts the model.
+# Until then nothing depends on Google's model, so a silent start is cut short.
+# In 724 jobs up to 31 December 2026 a host start took at most 9 s, and all but
+# one container start at most 49 s.
+DEFAULT_START_SECONDS = 90
+DEFAULT_CONTAINER_START_SECONDS = 180  # includes Docker creating the container
+MAX_START_RETRIES = 1  # in a row; they do not use up the resumes for a stalled model
 # While a tool step is ACTIVE the stream is silent until the tool finishes
 # (a hook or a long command), so allow much longer before calling it a stall.
 DEFAULT_TOOL_STALL_SECONDS = 1800
@@ -43,6 +51,8 @@ DEFAULT_MAX_MINUTES = 60
 PROGRESS_WRITE_INTERVAL = 1.0
 EXPORT_TIMEOUT_SECONDS = 600
 PERMISSION_DENIED = re.compile(r'permission check failed for command "(.*)": ', re.S)
+
+ACTIVE = ("running", "resuming")  # the statuses of a job this worker is still running
 
 CONTINUE_AFTER_STALL = (
     "Your previous attempt stopped because the model stream stalled. Continue the same "
@@ -77,11 +87,12 @@ def _continue_after_search_stall(queries: list[str], interrupted: list[str], web
 
 
 class TurnOutcome(NamedTuple):
-    kind: str  # "result", "stall", "exited", "timeout", "signin"
+    kind: str  # "result", "stall", "no-start", "exited", "timeout", "signin"
     detail: str
     result: dict[str, Any] | None
     hung_searches: tuple[str, ...] = ()  # every unfinished query, when a web search caused the stall
     interrupted: tuple[str, ...] = ()  # the other tools stopped with it
+    silent_s: float = 0.0  # how long agy had made no progress when the turn ended
 
 
 class ActiveTool(NamedTuple):
@@ -121,7 +132,9 @@ def _stop(proc: subprocess.Popen) -> None:
     except subprocess.TimeoutExpired:
         _signal_group(proc.pid, signal.SIGKILL)
         proc.wait()
-    _signal_group(proc.pid, signal.SIGKILL)
+    finally:
+        # Also when a cancel stops this worker during the wait.
+        _signal_group(proc.pid, signal.SIGKILL)
 
 
 def run_turn(
@@ -140,17 +153,27 @@ def run_turn(
     search_stall_seconds: float = DEFAULT_SEARCH_STALL_SECONDS,
     on_start: Callable[[int], None] | None = None,
     on_stop: Callable[[], None] | None = None,
+    start_seconds: float = DEFAULT_START_SECONDS,
 ) -> TurnOutcome:
     """Run one agy turn and follow it. on_stop runs after agy's process group
-    is stopped, for whatever the process group does not cover (a container)."""
+    is stopped, for whatever the process group does not cover (a container).
+
+    agy gets its message from an unnamed temporary file, not a pipe. It writes
+    its init event before it reads any input, and a pipe holds as little as
+    512 bytes when macOS is short of pipe memory. Writing the message to a pipe
+    before reading agy's output then left each side waiting for the other,
+    outside the reach of the stall timer and the deadline.
+    """
     # agy starts its --log-file afresh on every run, so this run's lines are
     # read from the start. The caller sets an earlier run's log aside first.
     log_offset = 0
-    with open(stderr_path, "ab") as stderr:
+    with open(stderr_path, "ab") as stderr, tempfile.TemporaryFile() as stdin:
+        stdin.write(agybin.user_message(message).encode())
+        stdin.seek(0)
         proc = subprocess.Popen(
             command,
             cwd=str(cwd),
-            stdin=subprocess.PIPE,
+            stdin=stdin,
             stdout=subprocess.PIPE,
             stderr=stderr,
             env=env,
@@ -161,7 +184,6 @@ def run_turn(
             on_start(proc.pid)
         return _follow(
             proc,
-            message,
             events_path,
             log_path,
             log_offset,
@@ -170,16 +192,18 @@ def run_turn(
             search_stall_seconds,
             deadline,
             on_event,
+            start_seconds,
         )
     finally:
-        _stop(proc)
-        if on_stop:
-            on_stop()
+        try:
+            _stop(proc)
+        finally:
+            if on_stop:
+                on_stop()
 
 
 def _follow(
     proc: subprocess.Popen,
-    message: str,
     events_path: Path,
     log_path: Path,
     log_offset: int,
@@ -188,17 +212,14 @@ def _follow(
     search_stall_seconds: float,
     deadline: float,
     on_event: Callable[[dict[str, Any]], None],
+    start_seconds: float,
 ) -> TurnOutcome:
-    assert proc.stdin is not None and proc.stdout is not None
-    try:
-        proc.stdin.write(agybin.user_message(message).encode())
-        proc.stdin.close()
-    except BrokenPipeError:
-        pass  # agy exited before reading; its stderr says why
+    assert proc.stdout is not None
     lines: queue.Queue = queue.Queue()
     threading.Thread(target=_reader, args=(proc.stdout, lines), daemon=True).start()
 
     last_event = time.monotonic()
+    started = False  # whether agy has sent any event
     active_tools: dict[int, ActiveTool] = {}
     unread: int | None = None  # events still to read before a search is called hung
     result: dict[str, Any] | None = None
@@ -217,17 +238,16 @@ def _follow(
             if line.strip():
                 events.write(line if line.endswith("\n") else line + "\n")
                 events.flush()
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    last_event = now
-                    continue
+                event = _parse_event(line)
+                started = started or bool(event)
                 step = event.get("step_update") or {}
                 # agy reports each of its own failed retries of a stalled model
-                # as an error_message step; that is not progress.
-                if step.get("step_type") != "error_message":
+                # as an error_message step; that is not progress, and neither
+                # is output that is not an event.
+                if event and step.get("step_type") != "error_message":
                     last_event = now
-                on_event(event)
+                if event:
+                    on_event(event)
                 if event.get("event") == "result":
                     result = event.get("result") or {}
                 if step.get("step_type") == "tool":
@@ -254,13 +274,18 @@ def _follow(
                 tools = active_tools.values()
                 searches = tuple(tool.query for tool in tools if tool.name == WEB_SEARCH_TOOL)
                 others = tuple(tool.name for tool in tools if tool.name != WEB_SEARCH_TOOL)
-                return TurnOutcome("stall", detail, None, searches, others)
+                return TurnOutcome("stall", detail, None, searches, others, now - last_event)
+            if not started and now - last_event > min(start_seconds, stall_seconds):
+                limit = min(start_seconds, stall_seconds)
+                return TurnOutcome(
+                    "no-start", f"agy sent no event within {int(limit)} s of starting", None, silent_s=now - last_event
+                )
             limit = tool_stall_seconds if active_tools else stall_seconds
             if now - last_event > limit:
                 detail = f"no agy progress for {int(limit)} s"
                 if active_tools:
                     detail += " while running " + ", ".join(sorted({t.name for t in active_tools.values()}))
-                return TurnOutcome("stall", detail, result)
+                return TurnOutcome("stall", detail, result, silent_s=now - last_event)
             chunk, log_offset = _read_log_chunk(log_path, log_offset)
             if chunk and log_outcome is None:
                 # The previous read's tail is searched again, so a line split
@@ -268,6 +293,8 @@ def _follow(
                 window = log_tail + chunk
                 log_tail = window[-LOG_TAIL_CHARS:]
                 log_outcome = _log_outcome(window)
+                if log_outcome is not None:
+                    log_outcome = log_outcome._replace(silent_s=now - last_event)
                 log_seen = now
             if result is not None:
                 log_outcome = None
@@ -280,22 +307,36 @@ def _follow(
         # agy can write its last log line and close stdout between two polls.
         chunk, log_offset = _read_log_chunk(log_path, log_offset)
         log_outcome = _log_outcome(log_tail + chunk)
+        if log_outcome is not None:
+            log_outcome = log_outcome._replace(silent_s=time.monotonic() - last_event)
     if result is None and log_outcome is not None:
         return log_outcome
     # stdout is closed; agy should exit now, but keep enforcing the deadline.
     # The tool limit no longer applies: no event can report a tool finishing,
     # so waiting longer for one would only delay the turn's end.
+    limit = stall_seconds if started else min(start_seconds, stall_seconds)
     while proc.poll() is None:
         if time.monotonic() > deadline:
             return TurnOutcome("timeout", "job exceeded its time limit", result)
         try:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            if result is not None or time.monotonic() - last_event > stall_seconds:
+            if result is not None or time.monotonic() - last_event > limit:
                 break  # the turn is over or agy is hung; the caller's finally stops it
     if result is not None:
         return TurnOutcome("result", str(result.get("status", "")), result)
+    if proc.returncode is None:
+        return TurnOutcome("exited", "agy closed its output without a result and did not exit", None)
     return TurnOutcome("exited", f"agy exited with code {proc.returncode} and no result", None)
+
+
+def _parse_event(line: str) -> dict[str, Any]:
+    """The agy event on a line of its output, or {} when the line is not one."""
+    try:
+        value = json.loads(line)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) and value.get("event") else {}
 
 
 def _hung_search(active_tools: dict[int, ActiveTool], now: float, limit: float) -> ActiveTool | None:
@@ -401,6 +442,10 @@ class ContainerNotRemoved(RuntimeError):
         self.name = name
 
 
+class JobNoLongerActive(RuntimeError):
+    """The job was cancelled, or a newer worker owns it, so this worker must stop and write nothing more."""
+
+
 def _remove_container(name: str) -> None:
     """Remove a job's container, or stop the job: a container left running
     could still write into the job directory, and the next run needs its name."""
@@ -431,6 +476,9 @@ class JobRunner:
         self.web_searches: list[dict[str, str]] = []
         self._searches_by_step: dict[Any, dict[str, str]] = {}
         self.search_stalls = 0
+        self.failed_starts = 0  # in a row
+        self.start_retries = 0  # in the whole round
+        self.container_names: list[str] = []
         self._active_tools: dict[Any, dict[str, str]] = {}  # for status: name and start time
         self.step_usage: dict[str, int] = {}
         self.stderr_path = self.dir / "agy.stderr.txt"
@@ -468,7 +516,12 @@ class JobRunner:
 
     def on_event(self, event: dict[str, Any]) -> None:
         kind = event.get("event")
+        if kind == "result":
+            self._mark_finishing()
+        if (event.get("step_update") or {}).get("step_type") != "error_message":
+            self.progress["last_event_at"] = now_iso()
         if kind == "init":
+            self._save_progress(force=True)
             conversation = event.get("conversation_id")
             if conversation and conversation != self.job.get("conversation_id"):
                 self.job["conversation_id"] = conversation
@@ -516,12 +569,32 @@ class JobRunner:
     # Turn loop --------------------------------------------------------------
 
     def _record_agy_pid(self, pid: int) -> None:
-        self.store.update(self.job_id, lambda r: r.update({"agy_pid": pid, "container": self._container_name()}))
+        generation = self.job.get("generation")
+        active = False
+
+        def mutate(record: dict[str, Any]) -> None:
+            nonlocal active
+            if record.get("generation") != generation:
+                return
+            active = record.get("status") in ACTIVE
+            # The container is named even on a cancelled job, so that cleanup can remove it.
+            record["container"] = self._container_name()
+            if active:
+                record["agy_pid"] = pid
+
+        self.store.update(self.job_id, mutate)
+        # A cancel that came before this could not see the new agy, so agy is stopped here:
+        # raising makes run_turn stop it.
+        if not active:
+            raise JobNoLongerActive(self.job_id)
 
     def _container_name(self) -> str | None:
         if self.job.get("isolation") != "container":
             return None
-        return container.container_name(self.job_id, int(self.job.get("generation") or 1))
+        name = container.container_name(self.job_id, int(self.job.get("generation") or 1))
+        # Docker may still be creating the container of a start that was given up,
+        # so the next start does not reuse its name.
+        return f"{name}-start{self.start_retries + 1}" if self.start_retries else name
 
     def _mounts(self, writable: bool) -> container.Mounts:
         return container.Mounts(
@@ -556,11 +629,15 @@ class JobRunner:
         return str(trusted / brain) + os.sep
 
     def _stop_container(self) -> None:
-        """Remove the turn's container. A failure is recorded, not raised, so
-        the turn's own outcome still decides how the round is reported."""
+        """Remove the turn's container, and that of any start given up before
+        it, which Docker may have created late. A failure is recorded, not
+        raised, so the turn's own outcome still decides how the round is reported."""
         name = self._container_name()
-        if name and not container.remove(name):
-            self.leftover_container = name
+        if name and name not in self.container_names:
+            self.container_names.append(name)
+        for started in self.container_names:
+            if not container.remove(started):
+                self.leftover_container = started
 
     def _command(self, model: str | None, conversation: str | None, log_path: Path) -> list[str]:
         binary = Path(self.job["agy_bin"])
@@ -587,6 +664,24 @@ class JobRunner:
             )
         return command
 
+    def _mark_finishing(self) -> bool:
+        """agy has answered; what is left, such as exporting a patch, waits for no model."""
+        return self._update_if_active({"phase": "finishing"})
+
+    def _update_if_active(self, changes: dict[str, Any]) -> bool:
+        """Update the job unless it was cancelled or a newer worker owns it; whether it was updated."""
+        generation = self.job.get("generation")
+        applied = False
+
+        def mutate(record: dict[str, Any]) -> None:
+            nonlocal applied
+            applied = record.get("status") in ACTIVE and record.get("generation") == generation
+            if applied:
+                record.update(changes)
+
+        self.store.update(self.job_id, mutate)
+        return applied
+
     def _forget_turn_steps(self) -> None:
         """Drop the ended turn's step records: status must not show its tools as
         running, and a step number used again must not alter an earlier search."""
@@ -612,7 +707,11 @@ class JobRunner:
 
     def _may_resume(self, outcome: TurnOutcome, stalls: int, max_resumes: int) -> bool:
         """Whether to resume after a stall. Hung searches have their own allowance,
-        so they do not use up the resumes kept for a stalled model."""
+        so they do not use up the resumes kept for a stalled model. A turn that
+        never started did no work, so it is run again with the same message, also
+        on its own allowance."""
+        if outcome.kind == "no-start":
+            return self.failed_starts <= MAX_START_RETRIES
         if outcome.kind != "stall":
             return False
         if outcome.hung_searches and self.search_stalls < MAX_SEARCH_STALLS:
@@ -622,16 +721,31 @@ class JobRunner:
     def run(self) -> dict[str, Any]:
         try:
             return self._run_round()
+        except JobNoLongerActive:
+            return self._keep_leftover_container()
         finally:
             if self.job.get("isolation") == "container":
                 # The next round is seeded afresh, so the sign-in copy has no use once agy has stopped.
                 container.remove_signin(self.dir)
+
+    def _keep_leftover_container(self) -> dict[str, Any]:
+        """The job's record, naming a container Docker did not remove, so that cleanup tries it again."""
+
+        def mutate(record: dict[str, Any]) -> None:
+            if self.leftover_container and record.get("generation") == self.job.get("generation"):
+                record["container"] = self.leftover_container
+
+        return self.store.update(self.job_id, mutate)
 
     def _run_round(self) -> dict[str, Any]:
         message = (self.dir / "next-message.md").read_text(encoding="utf-8")
         model = self.job.get("model")
         conversation = self.job.get("conversation_id")
         stall_seconds = float(self.job.get("stall_seconds", DEFAULT_STALL_SECONDS))
+        contained = self.job.get("isolation") == "container"
+        start_default = DEFAULT_CONTAINER_START_SECONDS if contained else DEFAULT_START_SECONDS
+        start_seconds = float(self.job.get("start_seconds", start_default))
+        model_stalls = 0  # hung searches included, failed starts not
         max_resumes = int(self.job.get("max_stall_resumes", DEFAULT_MAX_STALL_RESUMES))
         deadline = time.monotonic() + 60 * float(self.job.get("max_minutes", DEFAULT_MAX_MINUTES))
         queued_before = _count_lines(self.dir / "queued.ndjson")
@@ -679,6 +793,7 @@ class JobRunner:
                 search_stall_seconds=float(self.job.get("search_stall_seconds", DEFAULT_SEARCH_STALL_SECONDS)),
                 on_start=self._record_agy_pid,
                 on_stop=self._stop_container,
+                start_seconds=start_seconds,
             )
             self._forget_turn_steps()
             # A finished turn reports its total; an interrupted one only its steps.
@@ -689,18 +804,37 @@ class JobRunner:
             if self.leftover_container:
                 break  # no further turn while the last container may still be running
             conversation = self.job.get("conversation_id") or conversation
-            if conversation and self._may_resume(outcome, len(round_record["stalls"]), max_resumes):
+            no_start = outcome.kind == "no-start"
+            self.failed_starts = self.failed_starts + 1 if no_start else 0
+            if (conversation or no_start) and self._may_resume(outcome, model_stalls, max_resumes):
+                if not self._update_if_active({}):
+                    raise JobNoLongerActive(self.job_id)  # before the retry changes the policy or the progress
                 round_record["stalls"].append(
-                    {"at": now_iso(), "model": model, "reason": outcome.detail, "resumed_on": model}
+                    {
+                        "at": now_iso(),
+                        "model": model,
+                        "reason": outcome.detail,
+                        "resumed_on": model,
+                        "silent_s": round(outcome.silent_s),
+                    }
                 )
-                message = self._message_after_stall(outcome)
-                cause = "web search hung" if outcome.hung_searches else "stalled"
+                self.progress["last_event_at"] = None  # the next turn's agy has not started yet
+                self._save_progress(force=True)
+                if no_start:
+                    self.start_retries += 1
+                    phase = "agy did not start; starting it again"
+                else:
+                    model_stalls += 1
+                    message = self._message_after_stall(outcome)
+                    cause = "web search hung" if outcome.hung_searches else "stalled"
+                    phase = f"{cause} on {model or 'agy default'}; resuming on the same model"
                 update = {
                     "status": "resuming",
-                    "phase": f"{cause} on {model or 'agy default'}; resuming on the same model",
+                    "phase": phase,
                     "current_stalls": list(round_record["stalls"]),
                 }
-                self.store.update(self.job_id, lambda r, u=update: r.update(u))
+                if not self._update_if_active(update):
+                    raise JobNoLongerActive(self.job_id)
                 continue
             break
 
@@ -717,6 +851,8 @@ class JobRunner:
     # Completion -------------------------------------------------------------
 
     def _finish(self, outcome: TurnOutcome, round_record: dict[str, Any], queued_before: int) -> dict[str, Any]:
+        if not self._mark_finishing():
+            raise JobNoLongerActive(self.job_id)  # an earlier round's result and patch stay as they are
         result = outcome.result or {}
         queued = _read_lines(self.dir / "queued.ndjson")[queued_before:]
         commands = [q["command"] for q in queued] + self.denied_commands
@@ -730,6 +866,7 @@ class JobRunner:
             response = json.dumps(result["structured_output"], indent=2)
         stored: dict[str, Any] = {
             "kind": self.job["kind"],
+            "generation": self.job.get("generation"),  # which round's result this is
             "agy_status": result.get("status"),
             "response": response,
             "error": result.get("error"),
@@ -743,6 +880,7 @@ class JobRunner:
         round_record["web_searches"] = len(self.web_searches)
         error = None
         failure_class = None
+        fault = None
         stderr_tail = _tail(self.stderr_path, self.stderr_start)
         if outcome.kind != "result":
             error = outcome.detail
@@ -753,6 +891,7 @@ class JobRunner:
             log_text = "\n".join(_read_log_chunk(path, 0)[0] for path in self.round_logs)
             texts = (stderr_tail, log_text, str(result.get("error") or ""))
             failure_class = failure.classify(outcome.kind, *texts)
+            fault = failure.fault(failure_class, error, outcome.detail)
             error = failure.advice(failure_class, error, *texts)
 
         kind = self.job["kind"]
@@ -781,6 +920,9 @@ class JobRunner:
                 error, failure_class = note, "container"
             else:
                 error = f"{error}\n\nAlso, {note}"
+                if failure_class == "no-start":
+                    # The second start was never tried, because the first one's container is still there.
+                    failure_class, fault = "container", None
         patch_file = self.dir / "changes.patch"
         if patch_file.exists():
             patch_file.unlink()  # never leave an earlier round's patch for apply
@@ -801,6 +943,8 @@ class JobRunner:
                 else:
                     error = f"{error}\n\nAlso, could not export agy's changes: {exc}"
 
+        if failure_class is not None and fault is None:
+            fault = failure.fault(failure_class)
         write_json(self.dir / "result.json", stored)
         self.written.add("result.json")
         if error is not None:
@@ -823,6 +967,7 @@ class JobRunner:
                     "phase": "done" if status == "completed" else status,
                     "error": error,
                     "failure": failure_class,
+                    "fault": fault,
                     "pid": None,
                     "agy_pid": None,
                     "container": self.leftover_container,

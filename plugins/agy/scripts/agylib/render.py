@@ -48,6 +48,48 @@ def _stall_count(job: dict[str, Any]) -> int:
     return sum(len(r.get("stalls") or []) for r in rounds) + len(job.get("current_stalls") or [])
 
 
+def _waiting_for(progress: dict[str, Any]) -> str:
+    """What a running job with no active tool is waiting for, and for how long."""
+    last = parse_iso(progress.get("last_event_at"))
+    now = parse_iso(now_iso())
+    if not last or not now:
+        return "agy to start (it has sent no event yet)"
+    silent = max(int((now - last).total_seconds()), 0)
+    return f"Google's model (agy is running; it last made progress {silent} s ago)"
+
+
+def _failure_lines(job: dict[str, Any]) -> list[str]:
+    if not job.get("failure"):
+        return []
+    lines = [f"Failure: {job['failure']} (exit {failure.exit_code(job['failure'])})"]
+    if job.get("fault"):
+        lines.append(f"Fault: {job['fault']}")
+    return lines
+
+
+def _model_wait_note(job: dict[str, Any]) -> str:
+    """How much of a finished round went on waiting for a silent model, or an empty string.
+
+    A failed round has its Fault line, and an active job's last finished round
+    is not the one it is running.
+    """
+    if job.get("status") not in ("completed", "needs-approval"):
+        return ""
+    last = (job.get("rounds") or [{}])[-1]
+    waits = [s["silent_s"] for s in last.get("stalls") or [] if _is_model_stall(s)]
+    if not waits:
+        return ""
+    times = "once" if len(waits) == 1 else f"{len(waits)} times"
+    return (
+        f"Slow because of Google's side: the model stopped responding {times}, which took "
+        f"{sum(waits)} s of this round's {round(last.get('duration_s') or 0)} s."
+    )
+
+
+def _is_model_stall(stall: dict[str, Any]) -> bool:
+    return "silent_s" in stall and failure.is_model_silence(stall.get("reason"))
+
+
 def status_table(jobs: list[dict[str, Any]]) -> str:
     if not jobs:
         return "No agy jobs for this repository."
@@ -118,6 +160,9 @@ def job_detail(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
         running = _running_tools(progress) if job.get("status") in ("running", "resuming") else ""
         if running:
             lines.append(f"Running now: {running}")
+    active = job.get("status") in ("running", "resuming") and job.get("phase") != "finishing"
+    if active and not progress.get("active_tools"):
+        lines.append(f"Waiting for: {_waiting_for(progress)}")
     for stall in job.get("current_stalls") or []:
         lines.append(
             f"Stall: {model_label(stall.get('model'))} at {stall.get('at')}: {stall.get('reason')}; "
@@ -125,8 +170,10 @@ def job_detail(job: dict[str, Any], stored: dict[str, Any] | None = None) -> str
         )
     if job.get("error"):
         lines.append(f"Error: {job['error']}")
-    if job.get("failure"):
-        lines.append(f"Failure: {job['failure']} (exit {failure.exit_code(job['failure'])})")
+    lines += _failure_lines(job)
+    note = _model_wait_note(job)
+    if note:
+        lines.append(note)
     table = rounds_table(job)
     if table:
         lines += ["", table]
@@ -279,21 +326,30 @@ def _is_path_pair(value: Any) -> bool:
 
 def _result_text(job: dict[str, Any], stored: dict[str, Any] | None) -> str:
     head = f"Job {job.get('id')} ({job.get('kind')}, {job.get('status')}, model {model_label(job.get('model'))})"
+    if job.get("status") == "cancelled":
+        if not stored:
+            return f"{head}\nThe job was cancelled before a result was saved."
+        if stored.get("generation") == job.get("generation"):
+            head = f"{head}\nThe job was cancelled just after this round's result was saved. It follows."
+        else:
+            head = f"{head}\nThe job was cancelled before this round's result was saved. An earlier round's follows."
     if not stored:
         if not job.get("error"):
             return f"{head}\nNo result yet."
         # The worker failed before agy's reply was stored.
         parts = [head, "", f"Error: {job['error']}"]
-        if job.get("failure"):
-            parts.append(f"Failure: {job['failure']} (exit {failure.exit_code(job['failure'])})")
+        parts += _failure_lines(job)
         return "\n".join(parts)
     parts = [head, ""]
     if job.get("error"):
         parts += [f"Error: {job['error']}", ""]
     if job.get("failure"):
-        parts += [f"Failure: {job['failure']} (exit {failure.exit_code(job['failure'])})", ""]
+        parts += [*_failure_lines(job), ""]
         if stored.get("stderr_tail"):
             parts += ["agy stderr (last lines):", stored["stderr_tail"].strip(), ""]
+    note = _model_wait_note(job)
+    if note:
+        parts += [note, ""]
     kind = job.get("kind")
     if kind in ("review", "adversarial-review") and stored.get("review"):
         parts.append(_review_text(stored["review"]))

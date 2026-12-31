@@ -304,8 +304,16 @@ gets 3 minutes from its own start, because agy puts no time limit on one and it
 can hang (the longest successful search in 712 jobs took 106 seconds). On a stall it
 stops agy and everything agy started, and resumes the same conversation on
 the same model, up to two times. It never moves a job to a lower model: a stall
-is a fault in Google's service, and finishing on a weaker model returned weaker
+is not a sign that the model is wrong for the task, and finishing on a weaker model returned weaker
 work. `/agy:status <job>` shows each stall, and the tool agy is running now with its age.
+With no tool running it shows what the job is waiting for: agy to start, or
+Google's model, with the time since agy last made progress. A result that Google's
+model slowed down says how many seconds of the round went on waiting for it.
+
+agy reports that it has started within a few seconds, before it calls the model.
+If it sends no event for 90 seconds (180 in a container, which Docker has to
+create first), the runner stops it and starts it once more with the same
+message. If that start is silent too, the job fails as `no-start`.
 
 After a hung search the runner names the unfinished queries to agy, and any
 other tools it stopped with them, and tells it to go on without those results. After a second one it turns web search off for the rest of
@@ -337,6 +345,12 @@ yuting0624/antigravity-for-claude-code.
 | 15   | `licence`     | Google reclaimed the Gemini Enterprise seat               |
 | 16   | `stall`       | Still stalled after the allowed resumes on the same model |
 | 17   | `container`   | Docker is not running, the image is missing or incompatible, or Docker did not remove a job's container |
+| 18   | `no-start`    | agy sent no event after it was started, twice in a row |
+
+A failed job also has a `Fault:` line that says where the fault lies: Google's
+side, the sign-in, Docker, or this machine. It names Google's side for a stall only when agy
+itself reported the model's silence; when the evidence does not settle the
+cause, it says so.
 
 The class comes from agy's stderr, agy's own log and its error text, never
 from the model's reply. The quota class matches Google's `RESOURCE_EXHAUSTED`
