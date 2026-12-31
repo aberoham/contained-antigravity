@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/). Each pull request that changes the shipped plugin bumps the version in `plugins/agy/.codex-plugin/plugin.json` and adds its entries under a heading for that version and its merge date (see `AGENTS.md`).
 
+## 0.9.2 (2026-12-31)
+
+### Fixed
+
+- Stopped jobs from hanging before agy read its prompt. The worker wrote the whole prompt to a pipe before it read any of agy's output, while agy wrote its first event before it read any input. When macOS runs short of pipe memory a new pipe holds only 512 bytes, so each side waited for the other, and neither the stall timer nor the time limit covered that wait. agy now reads its prompt from an unnamed temporary file.
+- A job whose agy sends no event within 90 seconds (180 in a container) is started once more with the same message, then fails with the new class `no-start` (exit 18).
+- Output from agy that is not an event no longer counts as progress, so it cannot keep a hung job alive past the stall timer and the time limit.
+- A job cancelled while it was about to resume after a stall no longer starts agy again. A container started at the moment of a cancel is recorded on the job, so cleanup can remove it.
+
+### Added
+
+- A failed job has a `Fault:` line that says whether the fault is on Google's side, on this machine or not determined.
+- A result that Google's model slowed down says how long the round waited for it, and `/agy:status <job>` says what a running job is waiting for.
+- A cancelled job's result says it was cancelled, and labels an earlier round's result as such. It used to say `No result yet.` or show the earlier result unmarked.
+
 ## 0.9.1 (2026-12-29)
 
 ### Fixed

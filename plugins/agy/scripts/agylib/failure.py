@@ -24,7 +24,11 @@ EXIT_CODES = {
     "licence": 15,
     "stall": 16,
     "container": 17,
+    "no-start": 18,
 }
+
+# What agy logs when it has received nothing from Google's model for its idle limit (5 minutes).
+MODEL_SILENT = "stream idle timeout"
 
 # When Google reclaims the Gemini Enterprise seat behind a saved sign-in,
 # agy cannot list its models and rejects every model name as unknown. The
@@ -94,6 +98,23 @@ ADVICE = {
         "why updating agy in the image failed."
     ),
 }
+# Who has to act, by failure class. A class whose cause the evidence does not
+# settle is absent, and fault() says so rather than blaming either side.
+_FAULTS = {
+    "signin": "the agy sign-in on this machine.",
+    "licence": "the Gemini Enterprise licence, which Google rejected.",
+    "quota": "Google refused the request for quota or balance.",
+    "container": "Docker on this machine.",
+    "no-start": (
+        "this machine, agy or the plugin, not Google's model: agy never reported that it had started, which it "
+        "does before it calls the model."
+    ),
+}
+_MODEL_FAULT = (
+    "Google's side. agy reported that it called the model and received nothing until its own idle limit ran "
+    "out. That means Google's service or the network path to it, not the plugin."
+)
+_UNKNOWN_FAULT = "not determined from the evidence the job left."
 BALANCE_ADVICE = (
     "agy's prepaid balance or AI credits ran out, so Google refused the request. Ask the account's "
     "administrator to add funds or credits, then resume this job."
@@ -113,18 +134,30 @@ def advice(name: str | None, default: str | None, *texts: str) -> str | None:
     return ADVICE.get(name or "", default)
 
 
+def fault(name: str | None, *details: str | None) -> str:
+    """Where the fault behind a failure lies, in a sentence that claims no more than was observed."""
+    if name in ("stall", "agy-failed") and is_model_silence(*details):
+        return _MODEL_FAULT
+    return _FAULTS.get(name or "", _UNKNOWN_FAULT)
+
+
+def is_model_silence(*details: str | None) -> bool:
+    """Whether agy itself reported that the model's reply stream went silent."""
+    return any(MODEL_SILENT in (detail or "") for detail in details)
+
+
 def classify(outcome_kind: str, *texts: str) -> str:
     """The failure class of a finished turn.
 
     Args:
-        outcome_kind: how the turn ended: "result", "exited", "stall" or "timeout".
+        outcome_kind: how the turn ended: "result", "exited", "stall", "no-start" or "timeout".
         *texts: agy's stderr, its log and its error text for the round.
     """
     haystack = "\n".join(texts).lower()
     for name, needles in _PATTERNS:
         if any(needle in haystack for needle in needles):
             return name
-    if outcome_kind in ("stall", "timeout"):
+    if outcome_kind in ("stall", "no-start", "timeout"):
         return outcome_kind
     return "agy-failed"
 
